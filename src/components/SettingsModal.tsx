@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Settings, School, User, MapPin, Phone, Image, Save } from 'lucide-react';
 import { SchoolSettings } from '../types';
+import { auth } from '../lib/firebase';
 import { ImageUploader } from './ImageUploader';
 
 interface SettingsModalProps {
@@ -43,7 +44,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     onSaveSettings({
-      userId: settings?.userId || 'current-user',
+      userId: settings?.userId || (auth.currentUser?.uid || ''),
       schoolName,
       logoUrl,
       teacherName,

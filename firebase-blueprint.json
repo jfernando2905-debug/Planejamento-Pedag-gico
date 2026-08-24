@@ -128,6 +128,26 @@
       },
       "required": ["userId", "name"]
     },
+    "bibleLessons": {
+      "title": "Bible Lesson Bank",
+      "description": "Saved Bible lessons and devotionals",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "theme": { "type": "string" },
+        "biblePassage": { "type": "string" },
+        "bibleVerse": { "type": "string" },
+        "objective": { "type": "string" },
+        "materials": { "type": "string" },
+        "development": { "type": "string" },
+        "application": { "type": "string" },
+        "prayer": { "type": "string" },
+        "isFavorite": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["userId", "title"]
+    },
     "materials": {
       "title": "Material Catalog",
       "description": "Frequently used materials",

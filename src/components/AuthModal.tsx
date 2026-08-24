@@ -1,12 +1,11 @@
 import React, { useState } from 'react';
-import { X, Mail, Lock, LogIn, Sparkles, AlertCircle } from 'lucide-react';
+import { X, Mail, Lock, LogIn, AlertCircle } from 'lucide-react';
 import { 
   auth, 
   googleProvider, 
   signInWithPopup, 
   signInWithEmailAndPassword, 
-  createUserWithEmailAndPassword,
-  signInAnonymously
+  createUserWithEmailAndPassword
 } from '../lib/firebase';
 
 interface AuthModalProps {
@@ -32,14 +31,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
       onSuccess();
       onClose();
     } catch (err: any) {
-      console.warn("Google Auth popup exception, ativando login como visitante:", err);
-      try {
-        await signInAnonymously(auth);
-        onSuccess();
-        onClose();
-      } catch (anonErr) {
-        setError("Não foi possível autenticar com o Google neste ambiente. Entre com Email e Senha.");
+      if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
+        return;
       }
+      console.warn("Google Auth popup exception:", err?.message || err);
+      setError("Não foi possível autenticar com o Google neste ambiente. Entre com Email e Senha.");
     } finally {
       setLoading(false);
     }
@@ -72,21 +68,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
       } else {
         setError("Ocorreu um erro ao autenticar. Tente novamente.");
       }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDemoLogin = async () => {
-    try {
-      setLoading(true);
-      setError('');
-      await signInAnonymously(auth);
-      onSuccess();
-      onClose();
-    } catch (err: any) {
-      console.error("Erro Demo Auth:", err);
-      setError("Não foi possível entrar no Modo Demonstração.");
     } finally {
       setLoading(false);
     }
@@ -192,7 +173,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
           </button>
         </form>
 
-        <div className="mt-4 text-center text-xs text-slate-500 dark:text-slate-400 flex justify-between items-center">
+        <div className="mt-4 text-center text-xs text-slate-500 dark:text-slate-400 flex justify-center items-center">
           <button 
             id="auth-toggle-mode-btn"
             type="button"
@@ -200,16 +181,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
             className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
           >
             {isSignUp ? 'Já tem conta? Entrar' : 'Não tem conta? Cadastrar'}
-          </button>
-
-          <button
-            id="auth-demo-mode-btn"
-            type="button"
-            onClick={handleDemoLogin}
-            className="text-indigo-600 dark:text-indigo-400 hover:underline font-medium flex items-center gap-1"
-          >
-            <Sparkles className="w-3 h-3" />
-            <span>Modo Visitante</span>
           </button>
         </div>
       </div>

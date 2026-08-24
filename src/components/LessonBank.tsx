@@ -13,6 +13,7 @@ import {
   Layers
 } from 'lucide-react';
 import { SavedLesson } from '../types';
+import { auth } from '../lib/firebase';
 import { RichTextEditor } from './RichTextEditor';
 import { BnccSelectorModal } from './BnccSelectorModal';
 import { FormattedContent } from './FormattedContent';
@@ -94,7 +95,7 @@ export const LessonBank: React.FC<LessonBankProps> = ({
 
     const lessonObj: SavedLesson = {
       id: editingLesson ? editingLesson.id : `lesson-${Date.now()}`,
-      userId: editingLesson ? editingLesson.userId : 'current-user',
+      userId: editingLesson ? editingLesson.userId : (auth.currentUser?.uid || ''),
       name,
       subject,
       theme,

@@ -3,11 +3,12 @@ import {
   getAuth, 
   GoogleAuthProvider, 
   signInWithPopup, 
-  signInAnonymously, 
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
   signOut, 
   onAuthStateChanged,
+  setPersistence,
+  browserLocalPersistence,
   User
 } from 'firebase/auth';
 import { 
@@ -20,15 +21,30 @@ import {
   query, 
   where, 
   deleteDoc, 
-  updateDoc 
+  updateDoc,
+  onSnapshot,
+  Unsubscribe
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
 
 export const auth = getAuth(app);
+
+// Explicitly ensure persistence in browser localStorage / IndexedDB
+try {
+  setPersistence(auth, browserLocalPersistence).catch((err) => {
+    console.warn("Could not set Auth browserLocalPersistence:", err);
+  });
+} catch (e) {
+  console.warn("setPersistence exception:", e);
+}
+
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId || undefined);
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({
+  prompt: 'select_account'
+});
 
 export enum OperationType {
   CREATE = 'create',
@@ -86,11 +102,12 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 
 export {
   signInWithPopup,
-  signInAnonymously,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
+  setPersistence,
+  browserLocalPersistence,
   collection,
   doc,
   setDoc,
@@ -99,7 +116,8 @@ export {
   query,
   where,
   deleteDoc,
-  updateDoc
+  updateDoc,
+  onSnapshot
 };
 
-export type { User };
+export type { User, Unsubscribe };

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Search, BookMarked, Plus, Star, Trash2, Edit2, X, Image as ImageIcon } from 'lucide-react';
 import { Story } from '../types';
+import { auth } from '../lib/firebase';
 import { ImageUploader } from './ImageUploader';
 
 interface StoryBankProps {
@@ -57,7 +58,7 @@ export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory,
 
     onSaveStory({
       id: editingStory ? editingStory.id : `story-${Date.now()}`,
-      userId: editingStory ? editingStory.userId : 'current-user',
+      userId: editingStory ? editingStory.userId : (auth.currentUser?.uid || ''),
       title,
       author,
       description,

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Search, Music, Plus, Star, Trash2, Edit2, ExternalLink, PlayCircle } from 'lucide-react';
 import { Song } from '../types';
+import { auth } from '../lib/firebase';
 
 interface SongBankProps {
   songs: Song[];
@@ -53,7 +54,7 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
 
     onSaveSong({
       id: editingSong ? editingSong.id : `song-${Date.now()}`,
-      userId: editingSong ? editingSong.userId : 'current-user',
+      userId: editingSong ? editingSong.userId : (auth.currentUser?.uid || ''),
       name,
       author,
       youtubeUrl,

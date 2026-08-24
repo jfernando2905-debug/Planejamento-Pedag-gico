@@ -15,6 +15,7 @@ import {
   Award
 } from 'lucide-react';
 import { BibleLesson } from '../types';
+import { auth } from '../lib/firebase';
 
 interface BibleBankProps {
   bibleLessons: BibleLesson[];
@@ -84,7 +85,7 @@ export const BibleBank: React.FC<BibleBankProps> = ({
 
     const saved: BibleLesson = {
       id: editingId || `bible-${Date.now()}`,
-      userId: 'current-user',
+      userId: auth.currentUser?.uid || '',
       title: title.trim(),
       passage: passage.trim(),
       keyVerse: keyVerse.trim(),

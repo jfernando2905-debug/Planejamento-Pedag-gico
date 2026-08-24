@@ -6,10 +6,8 @@ import {
   Mail, 
   Lock, 
   AlertCircle, 
-  CheckCircle2, 
   Sun, 
   Moon, 
-  UserCheck, 
   FileText, 
   Library, 
   ShieldCheck 
@@ -19,17 +17,15 @@ import {
   googleProvider, 
   signInWithPopup, 
   signInWithEmailAndPassword, 
-  createUserWithEmailAndPassword, 
-  signInAnonymously 
+  createUserWithEmailAndPassword
 } from '../lib/firebase';
 
 interface LoginGateProps {
   darkMode: boolean;
   setDarkMode: (val: boolean) => void;
-  onLocalGuestLogin?: () => void;
 }
 
-export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode, onLocalGuestLogin }) => {
+export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) => {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -42,17 +38,11 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode, onL
       setError('');
       await signInWithPopup(auth, googleProvider);
     } catch (err: any) {
-      console.warn("Google Auth popup exception, ativando login como visitante:", err);
-      try {
-        await signInAnonymously(auth);
-      } catch (anonErr) {
-        console.warn("Fallback de Firebase anônimo falhou, acionando fallback local:", anonErr);
-        if (onLocalGuestLogin) {
-          onLocalGuestLogin();
-        } else {
-          setError("O domínio de testes não possui permissão no Console do Google/Firebase. Entre com Email/Senha ou utilize o Modo Visitante.");
-        }
+      if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
+        return;
       }
+      console.warn("Google Auth popup exception:", err?.message || err);
+      setError("Não foi possível autenticar com a janela do Google. Tente entrar com Email e Senha.");
     } finally {
       setLoading(false);
     }
@@ -82,23 +72,6 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode, onL
         setError("A senha deve ter no mínimo 6 caracteres.");
       } else {
         setError("Ocorreu um erro ao autenticar. Verifique seus dados e tente novamente.");
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleDemoLogin = async () => {
-    try {
-      setLoading(true);
-      setError('');
-      await signInAnonymously(auth);
-    } catch (err: any) {
-      console.warn("Erro Demo Auth Firebase, usando fallback local:", err);
-      if (onLocalGuestLogin) {
-        onLocalGuestLogin();
-      } else {
-        setError("Não foi possível acessar no modo visitante.");
       }
     } finally {
       setLoading(false);
@@ -232,14 +205,6 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode, onL
                     <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
                     <span className="leading-relaxed">{error}</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleDemoLogin}
-                    className="w-full mt-1.5 py-2 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition-colors flex items-center justify-center gap-2 shadow-sm"
-                  >
-                    <UserCheck className="w-4 h-4" />
-                    <span>Entrar como Visitante / Convidado Agora</span>
-                  </button>
                 </div>
               )}
 
@@ -306,7 +271,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode, onL
                 </button>
               </form>
 
-              {/* Switch Auth / Guest Mode */}
+              {/* Switch Auth */}
               <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2 text-center text-xs text-slate-500 dark:text-slate-400">
                 <button 
                   id="login-gate-toggle-signup-btn"
@@ -315,17 +280,6 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode, onL
                   className="text-blue-600 dark:text-blue-400 hover:underline font-semibold"
                 >
                   {isSignUp ? 'Já possui conta? Clique aqui para entrar' : 'Não tem conta? Cadastrar-se gratuitamente'}
-                </button>
-
-                <button
-                  id="login-gate-demo-btn"
-                  type="button"
-                  onClick={handleDemoLogin}
-                  disabled={loading}
-                  className="mt-1 text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline font-medium flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/60"
-                >
-                  <UserCheck className="w-3.5 h-3.5 text-indigo-500" />
-                  <span>Entrar como Visitante / Convidado</span>
                 </button>
               </div>
 

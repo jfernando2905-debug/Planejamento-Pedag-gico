@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Search, Gamepad2, Plus, Star, Trash2, Edit2, X } from 'lucide-react';
 import { Game } from '../types';
+import { auth } from '../lib/firebase';
 
 interface GameBankProps {
   games: Game[];
@@ -56,7 +57,7 @@ export const GameBank: React.FC<GameBankProps> = ({ games = [], onSaveGame, onDe
 
     onSaveGame({
       id: editingGame ? editingGame.id : `game-${Date.now()}`,
-      userId: editingGame ? editingGame.userId : 'current-user',
+      userId: editingGame ? editingGame.userId : (auth.currentUser?.uid || ''),
       name,
       category,
       materials,

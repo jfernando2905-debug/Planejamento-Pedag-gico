@@ -1,21 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   auth, 
   onAuthStateChanged, 
   signOut, 
   db, 
   collection, 
-  getDocs, 
   doc, 
   setDoc, 
   deleteDoc, 
   query, 
   where,
+  onSnapshot,
+  Unsubscribe,
   User,
   handleFirestoreError,
   cleanForFirestore,
-  OperationType,
-  signInAnonymously
+  OperationType
 } from './lib/firebase';
 import { 
   WeeklyPlanning, 
@@ -49,6 +49,62 @@ import { LoginGate } from './components/LoginGate';
 import { getWeekDates, buildDefaultRoutineForDay } from './lib/dateUtils';
 import { WifiOff } from 'lucide-react';
 
+function createFreshPlanning(userId: string, currentSettings: SchoolSettings | null): WeeklyPlanning {
+  const weekData = getWeekDates();
+  return {
+    id: `planning-${Date.now()}`,
+    userId: userId,
+    schoolName: currentSettings?.schoolName || 'Escola de Educação Infantil Cristão de Curitiba',
+    className: currentSettings?.defaultClass || 'KINDER 3',
+    year: new Date(weekData.monday).getFullYear().toString(),
+    teacher: currentSettings?.teacherName || 'Profe Camila',
+    period: currentSettings?.defaultPeriod || 'Vespertino',
+    week: weekData.weekLabel,
+    startDate: weekData.startDateIso,
+    endDate: weekData.endDateIso,
+    generalTheme: 'Planejamento Semanal Pedagógico',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    days: {
+      segunda: { 
+        dayName: 'Segunda-feira', 
+        dateStr: weekData.daysDdMm.segunda, 
+        subHeader: 'PEDAGÓGICA', 
+        routine: buildDefaultRoutineForDay('seg'), 
+        lessons: [] 
+      },
+      terca: { 
+        dayName: 'Terça-feira', 
+        dateStr: weekData.daysDdMm.terca, 
+        subHeader: 'PEDAGÓGICA', 
+        routine: buildDefaultRoutineForDay('ter'), 
+        lessons: [] 
+      },
+      quarta: { 
+        dayName: 'Quarta-feira', 
+        dateStr: weekData.daysDdMm.quarta, 
+        subHeader: 'PEDAGÓGICA', 
+        routine: buildDefaultRoutineForDay('qua'), 
+        lessons: [] 
+      },
+      quinta: { 
+        dayName: 'Quinta-feira', 
+        dateStr: weekData.daysDdMm.quinta, 
+        subHeader: 'PEDAGÓGICA', 
+        routine: buildDefaultRoutineForDay('qui'), 
+        lessons: [] 
+      },
+      sexta: { 
+        dayName: 'Sexta-feira', 
+        dateStr: weekData.daysDdMm.sexta, 
+        subHeader: 'PEDAGÓGICA', 
+        routine: buildDefaultRoutineForDay('sex'), 
+        lessons: [] 
+      }
+    }
+  };
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<string>('dashboard');
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -60,8 +116,8 @@ export default function App() {
   });
 
   // Data States
-  const [plannings, setPlannings] = useState<WeeklyPlanning[]>([SAMPLE_PLANNING]);
-  const [currentPlanning, setCurrentPlanning] = useState<WeeklyPlanning>(SAMPLE_PLANNING);
+  const [plannings, setPlannings] = useState<WeeklyPlanning[]>([]);
+  const [currentPlanning, setCurrentPlanning] = useState<WeeklyPlanning | null>(null);
   const [lessons, setLessons] = useState<SavedLesson[]>(SAMPLE_LESSONS);
   const [stories, setStories] = useState<Story[]>(SAMPLE_STORIES);
   const [songs, setSongs] = useState<Song[]>(SAMPLE_SONGS);
@@ -69,7 +125,7 @@ export default function App() {
   const [bibleLessons, setBibleLessons] = useState<BibleLesson[]>(SAMPLE_BIBLE_LESSONS);
 
   const [settings, setSettings] = useState<SchoolSettings | null>({
-    userId: 'default-user',
+    userId: '',
     schoolName: 'Escola de Educação Infantil Cristão de Curitiba',
     logoUrl: '',
     teacherName: 'Profe Camila',
@@ -78,6 +134,9 @@ export default function App() {
     phone: '(41) 99999-9999',
     defaultClass: 'KINDER 3'
   });
+
+  // Active Unsubscribe Listeners Ref
+  const unsubsRef = useRef<Unsubscribe[]>([]);
 
   // Modals
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -183,65 +242,86 @@ export default function App() {
     }
   };
 
-  // Load local settings and stories on initial mount
+  // Firebase Auth Listener & Real-time Firestore Sync
   useEffect(() => {
-    const saved = localStorage.getItem('schoolSettings');
-    if (saved) {
-      try {
-        setSettings(JSON.parse(saved));
-      } catch (e) {
-        console.warn("Error parsing schoolSettings from localStorage:", e);
-      }
-    }
+    const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser: User | null) => {
+      // Clear previous Firestore subscriptions
+      unsubsRef.current.forEach(u => u());
+      unsubsRef.current = [];
 
-    const savedStories = localStorage.getItem('local_stories');
-    if (savedStories) {
-      try {
-        const parsed = JSON.parse(savedStories);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setStories(parsed);
-        }
-      } catch (e) {
-        console.warn("Error parsing local_stories from localStorage:", e);
-      }
-    }
-  }, []);
-
-  // Firebase Auth Listener & Firestore Data Fetching
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser: User | null) => {
       if (firebaseUser) {
         const uProfile: UserProfile = {
           uid: firebaseUser.uid,
-          email: firebaseUser.email || 'usuario@escola.com',
+          email: firebaseUser.email || '',
           displayName: firebaseUser.displayName || 'Professor(a)',
           photoURL: firebaseUser.photoURL || undefined,
           isAnonymous: firebaseUser.isAnonymous
         };
         setUser(uProfile);
 
-        // Fetch School Settings from Firestore
+        // 1. Subscribe to User Settings in Firestore
         try {
-          const settingsQuery = query(collection(db, 'settings'), where('userId', '==', firebaseUser.uid));
-          const settingsSnap = await getDocs(settingsQuery);
-          if (!settingsSnap.empty) {
-            const fetchedSettings = settingsSnap.docs[0].data() as SchoolSettings;
-            setSettings(fetchedSettings);
-            localStorage.setItem('schoolSettings', JSON.stringify(fetchedSettings));
-          }
+          const unsubSettings = onSnapshot(doc(db, 'settings', firebaseUser.uid), (docSnap) => {
+            if (docSnap.exists()) {
+              const fetched = docSnap.data() as SchoolSettings;
+              setSettings(fetched);
+              localStorage.setItem('schoolSettings', JSON.stringify(fetched));
+            }
+          }, (err) => {
+            handleFirestoreError(err, OperationType.GET, `settings/${firebaseUser.uid}`);
+          });
+          unsubsRef.current.push(unsubSettings);
         } catch (e) {
-          console.warn("Could not fetch user settings from Firestore:", e);
+          console.warn("Error attaching settings snapshot listener:", e);
         }
 
-        // Fetch Stories from Firestore
+        // 2. Subscribe to User Plannings in Firestore
         try {
-          const storiesSnap = await getDocs(collection(db, 'stories'));
-          if (!storiesSnap.empty) {
-            const fetchedStories: Story[] = [];
-            storiesSnap.forEach(d => {
-              fetchedStories.push({ id: d.id, ...d.data() } as Story);
+          const planningsQuery = query(collection(db, 'plannings'), where('userId', '==', firebaseUser.uid));
+          const unsubPlannings = onSnapshot(planningsQuery, (snapshot) => {
+            const loadedPlannings: WeeklyPlanning[] = [];
+            snapshot.forEach((docSnap) => {
+              loadedPlannings.push({ id: docSnap.id, ...docSnap.data() } as WeeklyPlanning);
             });
-            const combined = [...fetchedStories];
+
+            // Sort descending by updatedAt or createdAt
+            loadedPlannings.sort((a, b) => {
+              const timeB = new Date(b.updatedAt || b.createdAt || 0).getTime();
+              const timeA = new Date(a.updatedAt || a.createdAt || 0).getTime();
+              return timeB - timeA;
+            });
+
+            if (loadedPlannings.length > 0) {
+              setPlannings(loadedPlannings);
+              setCurrentPlanning(prev => {
+                if (!prev) return loadedPlannings[0];
+                const found = loadedPlannings.find(p => p.id === prev.id);
+                return found || loadedPlannings[0];
+              });
+              localStorage.setItem('local_plannings', JSON.stringify(loadedPlannings));
+            } else {
+              // User has no saved plannings in Firestore: start with a clean in-memory draft
+              const fresh = createFreshPlanning(firebaseUser.uid, settings);
+              setPlannings([]);
+              setCurrentPlanning(fresh);
+              localStorage.removeItem('local_plannings');
+            }
+          }, (err) => {
+            handleFirestoreError(err, OperationType.LIST, 'plannings');
+          });
+          unsubsRef.current.push(unsubPlannings);
+        } catch (e) {
+          console.warn("Error attaching plannings snapshot listener:", e);
+        }
+
+        // 3. Subscribe to Stories Bank in Firestore
+        try {
+          const unsubStories = onSnapshot(collection(db, 'stories'), (snapshot) => {
+            const firestoreStories: Story[] = [];
+            snapshot.forEach(d => {
+              firestoreStories.push({ id: d.id, ...d.data() } as Story);
+            });
+            const combined = [...firestoreStories];
             SAMPLE_STORIES.forEach(sample => {
               if (!combined.some(s => s.id === sample.id || s.title.toLowerCase() === sample.title.toLowerCase())) {
                 combined.push(sample);
@@ -249,127 +329,185 @@ export default function App() {
             });
             setStories(combined);
             localStorage.setItem('local_stories', JSON.stringify(combined));
-          }
+          }, (err) => {
+            handleFirestoreError(err, OperationType.LIST, 'stories');
+          });
+          unsubsRef.current.push(unsubStories);
         } catch (e) {
-          console.warn("Could not fetch stories from Firestore:", e);
+          console.warn("Error attaching stories snapshot listener:", e);
         }
 
-        // Load Firestore User Plannings
+        // 4. Subscribe to Lessons Bank in Firestore
         try {
-          const q = query(collection(db, 'plannings'), where('userId', '==', firebaseUser.uid));
-          const querySnapshot = await getDocs(q);
-          const docs: WeeklyPlanning[] = [];
-          querySnapshot.forEach((docSnap) => {
-            docs.push({ id: docSnap.id, ...docSnap.data() } as WeeklyPlanning);
+          const unsubLessons = onSnapshot(collection(db, 'lessons'), (snapshot) => {
+            const firestoreLessons: SavedLesson[] = [];
+            snapshot.forEach(d => {
+              firestoreLessons.push({ id: d.id, ...d.data() } as SavedLesson);
+            });
+            const combined = [...firestoreLessons];
+            SAMPLE_LESSONS.forEach(sample => {
+              if (!combined.some(l => l.id === sample.id || l.name.toLowerCase() === sample.name.toLowerCase())) {
+                combined.push(sample);
+              }
+            });
+            setLessons(combined);
+          }, (err) => {
+            handleFirestoreError(err, OperationType.LIST, 'lessons');
           });
-          if (docs.length > 0) {
-            setPlannings(docs);
-            setCurrentPlanning(docs[0]);
-            localStorage.setItem('local_plannings', JSON.stringify(docs));
-          } else {
-            // Check local storage if Firestore has no records yet
-            const savedLocal = localStorage.getItem('local_plannings');
-            if (savedLocal) {
-              try {
-                const parsed = JSON.parse(savedLocal);
-                if (Array.isArray(parsed) && parsed.length > 0) {
-                  setPlannings(parsed);
-                  setCurrentPlanning(parsed[0]);
-                }
-              } catch (e) {
-                console.warn("Could not parse local_plannings:", e);
-              }
-            }
-          }
-        } catch (err) {
-          console.log("Firestore fetch fallback:", err);
-          const savedLocal = localStorage.getItem('local_plannings');
-          if (savedLocal) {
-            try {
-              const parsed = JSON.parse(savedLocal);
-              if (Array.isArray(parsed) && parsed.length > 0) {
-                setPlannings(parsed);
-                setCurrentPlanning(parsed[0]);
-              }
-            } catch (e) {
-              console.warn("Could not parse local_plannings fallback:", e);
-            }
-          }
+          unsubsRef.current.push(unsubLessons);
+        } catch (e) {
+          console.warn("Error attaching lessons snapshot listener:", e);
         }
+
+        // 5. Subscribe to Songs Bank in Firestore
+        try {
+          const unsubSongs = onSnapshot(collection(db, 'songs'), (snapshot) => {
+            const firestoreSongs: Song[] = [];
+            snapshot.forEach(d => {
+              firestoreSongs.push({ id: d.id, ...d.data() } as Song);
+            });
+            const combined = [...firestoreSongs];
+            SAMPLE_SONGS.forEach(sample => {
+              if (!combined.some(s => s.id === sample.id || s.name.toLowerCase() === sample.name.toLowerCase())) {
+                combined.push(sample);
+              }
+            });
+            setSongs(combined);
+          }, (err) => {
+            handleFirestoreError(err, OperationType.LIST, 'songs');
+          });
+          unsubsRef.current.push(unsubSongs);
+        } catch (e) {
+          console.warn("Error attaching songs snapshot listener:", e);
+        }
+
+        // 6. Subscribe to Games Bank in Firestore
+        try {
+          const unsubGames = onSnapshot(collection(db, 'games'), (snapshot) => {
+            const firestoreGames: Game[] = [];
+            snapshot.forEach(d => {
+              firestoreGames.push({ id: d.id, ...d.data() } as Game);
+            });
+            const combined = [...firestoreGames];
+            SAMPLE_GAMES.forEach(sample => {
+              if (!combined.some(g => g.id === sample.id || g.name.toLowerCase() === sample.name.toLowerCase())) {
+                combined.push(sample);
+              }
+            });
+            setGames(combined);
+          }, (err) => {
+            handleFirestoreError(err, OperationType.LIST, 'games');
+          });
+          unsubsRef.current.push(unsubGames);
+        } catch (e) {
+          console.warn("Error attaching games snapshot listener:", e);
+        }
+
+        // 7. Subscribe to Bible Lessons Bank in Firestore
+        try {
+          const unsubBible = onSnapshot(collection(db, 'bibleLessons'), (snapshot) => {
+            const firestoreBibles: BibleLesson[] = [];
+            snapshot.forEach(d => {
+              firestoreBibles.push({ id: d.id, ...d.data() } as BibleLesson);
+            });
+            const combined = [...firestoreBibles];
+            SAMPLE_BIBLE_LESSONS.forEach(sample => {
+              if (!combined.some(b => b.id === sample.id || b.title.toLowerCase() === sample.title.toLowerCase())) {
+                combined.push(sample);
+              }
+            });
+            setBibleLessons(combined);
+          }, (err) => {
+            handleFirestoreError(err, OperationType.LIST, 'bibleLessons');
+          });
+          unsubsRef.current.push(unsubBible);
+        } catch (e) {
+          console.warn("Error attaching bible snapshot listener:", e);
+        }
+
       } else {
         setUser(null);
+        setPlannings([]);
+        setCurrentPlanning(null);
       }
       setAuthLoading(false);
     });
-    return () => unsubscribe();
+
+    return () => {
+      unsubscribeAuth();
+      unsubsRef.current.forEach(u => u());
+      unsubsRef.current = [];
+    };
   }, []);
 
   // Save Planning to Firebase
-  const handleSavePlanningFirebase = async (planningToSave: WeeklyPlanning) => {
-    // 1. Ensure user authentication with Firebase
-    let currentAuthUser = auth.currentUser;
-    if (!currentAuthUser) {
-      try {
-        const userCredential = await signInAnonymously(auth);
-        currentAuthUser = userCredential.user;
-      } catch (authErr) {
-        console.warn("Anonymous sign-in during save failed:", authErr);
-      }
+  const handleSavePlanningFirebase = async (planningToSave: WeeklyPlanning): Promise<{ success: boolean; error?: string }> => {
+    const currentAuthUser = auth.currentUser;
+    if (!currentAuthUser?.uid) {
+      return { success: false, error: 'Usuário não autenticado no Firebase' };
     }
-
-    const activeUid = currentAuthUser?.uid || user?.uid || 'guest-user';
 
     const planningWithUser: WeeklyPlanning = {
       ...planningToSave,
-      userId: activeUid,
-      updatedAt: new Date().toISOString()
+      userId: currentAuthUser.uid,
+      updatedAt: new Date().toISOString(),
+      createdAt: planningToSave.createdAt || new Date().toISOString()
     };
 
-    // 2. Update Local React State & LocalStorage
-    const exists = plannings.some(p => p.id === planningWithUser.id);
-    let updatedList: WeeklyPlanning[];
-    if (exists) {
-      updatedList = plannings.map(p => p.id === planningWithUser.id ? planningWithUser : p);
-    } else {
-      updatedList = [planningWithUser, ...plannings];
-    }
-    setPlannings(updatedList);
-    setCurrentPlanning(planningWithUser);
-    localStorage.setItem('local_plannings', JSON.stringify(updatedList));
+    try {
+      const cleanedData = cleanForFirestore(planningWithUser);
+      const docRef = doc(db, 'plannings', planningWithUser.id);
+      await setDoc(docRef, cleanedData, { merge: true });
 
-    // 3. Sync to Firestore with clean payload (strips undefined values)
-    if (db && currentAuthUser) {
-      try {
-        const cleanedData = cleanForFirestore(planningWithUser);
-        const docRef = doc(db, 'plannings', planningWithUser.id);
-        await setDoc(docRef, cleanedData, { merge: true });
-        alert("Planejamento salvo com sucesso no Firebase!");
-      } catch (err: any) {
-        console.error("Firestore Save Error:", err);
-        handleFirestoreError(err, OperationType.WRITE, `plannings/${planningWithUser.id}`);
-        alert("Planejamento salvo no navegador! (Houve uma divergência com a nuvem, tente novamente)");
-      }
-    } else {
-      alert("Planejamento salvo localmente no seu navegador!");
+      // Update local state and cache with fresh updated list
+      setPlannings(prev => {
+        const exists = prev.some(p => p.id === planningWithUser.id);
+        const next = exists ? prev.map(p => p.id === planningWithUser.id ? planningWithUser : p) : [planningWithUser, ...prev];
+        localStorage.setItem('local_plannings', JSON.stringify(next));
+        return next;
+      });
+      setCurrentPlanning(planningWithUser);
+
+      return { success: true };
+    } catch (err: any) {
+      console.error("Firestore Save Error:", err);
+      handleFirestoreError(err, OperationType.WRITE, `plannings/${planningWithUser.id}`);
+      return { success: false, error: err?.message || 'Erro ao persistir no Firebase' };
     }
   };
 
   // Duplicate Planning
-  const handleDuplicatePlanning = (planning: WeeklyPlanning) => {
+  const handleDuplicatePlanning = async (planning: WeeklyPlanning) => {
+    const activeUid = auth.currentUser?.uid || user?.uid;
+    if (!activeUid) return;
+
     const duplicated: WeeklyPlanning = {
       ...planning,
       id: `planning-${Date.now()}`,
+      userId: activeUid,
       week: `${planning.week} (Cópia)`,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
-    setPlannings([duplicated, ...plannings]);
+
+    await handleSavePlanningFirebase(duplicated);
     setCurrentPlanning(duplicated);
     setActiveTab('novo-planejamento');
   };
 
   // Delete Planning
   const handleDeletePlanning = async (id: string) => {
+    const activeUid = auth.currentUser?.uid || user?.uid;
+    if (!activeUid) return;
+
+    if (auth.currentUser && db) {
+      try {
+        await deleteDoc(doc(db, 'plannings', id));
+      } catch (e) {
+        handleFirestoreError(e, OperationType.DELETE, `plannings/${id}`);
+      }
+    }
+
     const updated = (plannings || []).filter(p => p && p.id !== id);
     setPlannings(updated);
     localStorage.setItem('local_plannings', JSON.stringify(updated));
@@ -378,74 +516,257 @@ export default function App() {
       if (updated.length > 0) {
         setCurrentPlanning(updated[0]);
       } else {
-        handleCreateNewPlanning();
-      }
-    }
-
-    if ((auth.currentUser || user) && db) {
-      try {
-        await deleteDoc(doc(db, 'plannings', id));
-      } catch (e) {
-        handleFirestoreError(e, OperationType.DELETE, `plannings/${id}`);
+        const fresh = createFreshPlanning(activeUid, settings);
+        setPlannings([]);
+        setCurrentPlanning(fresh);
       }
     }
   };
 
-  // Save / Update Story to Story Bank (with LocalStorage & Firestore sync)
+  // Save / Update Story to Story Bank
   const handleSaveStory = async (storyToSave: Story) => {
-    const currentAuthUser = auth.currentUser;
-    const activeUid = currentAuthUser?.uid || user?.uid || 'default-user';
+    const activeUid = auth.currentUser?.uid || user?.uid;
+    if (!activeUid) return;
 
     const storyWithUser: Story = {
       ...storyToSave,
-      userId: storyToSave.userId || activeUid
+      userId: activeUid,
+      createdAt: storyToSave.createdAt || new Date().toISOString()
     };
 
-    const currentList = stories || [];
-    const exists = currentList.some(x => x && x.id === storyWithUser.id);
-    const updatedList = exists
-      ? currentList.map(x => x && x.id === storyWithUser.id ? storyWithUser : x)
-      : [storyWithUser, ...currentList];
+    setStories(prev => {
+      const currentList = prev || [];
+      const exists = currentList.some(x => x && x.id === storyWithUser.id);
+      const updated = exists
+        ? currentList.map(x => x && x.id === storyWithUser.id ? storyWithUser : x)
+        : [storyWithUser, ...currentList];
+      localStorage.setItem('local_stories', JSON.stringify(updated));
+      return updated;
+    });
 
-    setStories(updatedList);
-    localStorage.setItem('local_stories', JSON.stringify(updatedList));
-
-    if (db && currentAuthUser) {
+    if (db && auth.currentUser) {
       try {
         const docRef = doc(db, 'stories', storyWithUser.id);
         await setDoc(docRef, cleanForFirestore(storyWithUser), { merge: true });
       } catch (err) {
-        console.warn("Error saving story to Firestore:", err);
+        handleFirestoreError(err, OperationType.WRITE, `stories/${storyWithUser.id}`);
       }
     }
   };
 
-  // Delete Story from Story Bank (with LocalStorage & Firestore sync)
+  // Delete Story from Story Bank
   const handleDeleteStory = async (id: string) => {
-    const updatedList = (stories || []).filter(s => s && s.id !== id);
-    setStories(updatedList);
-    localStorage.setItem('local_stories', JSON.stringify(updatedList));
+    setStories(prev => {
+      const updated = (prev || []).filter(s => s && s.id !== id);
+      localStorage.setItem('local_stories', JSON.stringify(updated));
+      return updated;
+    });
 
-    if ((auth.currentUser || user) && db) {
+    if (auth.currentUser && db) {
       try {
         await deleteDoc(doc(db, 'stories', id));
       } catch (e) {
-        console.warn("Error deleting story from Firestore:", e);
+        handleFirestoreError(e, OperationType.DELETE, `stories/${id}`);
       }
     }
+  };
+
+  // Save / Update Lesson to Lesson Bank
+  const handleSaveLesson = async (lessonToSave: SavedLesson) => {
+    const activeUid = auth.currentUser?.uid || user?.uid;
+    if (!activeUid) return;
+
+    const lessonWithUser: SavedLesson = {
+      ...lessonToSave,
+      userId: activeUid,
+      createdAt: lessonToSave.createdAt || new Date().toISOString()
+    };
+
+    setLessons(prev => {
+      const currentList = prev || [];
+      const exists = currentList.some(x => x && x.id === lessonWithUser.id);
+      return exists
+        ? currentList.map(x => x && x.id === lessonWithUser.id ? lessonWithUser : x)
+        : [lessonWithUser, ...currentList];
+    });
+
+    if (db && auth.currentUser) {
+      try {
+        const docRef = doc(db, 'lessons', lessonWithUser.id);
+        await setDoc(docRef, cleanForFirestore(lessonWithUser), { merge: true });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `lessons/${lessonWithUser.id}`);
+      }
+    }
+  };
+
+  // Delete Lesson from Lesson Bank
+  const handleDeleteLesson = async (id: string) => {
+    setLessons(prev => (prev || []).filter(l => l && l.id !== id));
+
+    if (auth.currentUser && db) {
+      try {
+        await deleteDoc(doc(db, 'lessons', id));
+      } catch (e) {
+        handleFirestoreError(e, OperationType.DELETE, `lessons/${id}`);
+      }
+    }
+  };
+
+  // Toggle Favorite Lesson
+  const handleToggleFavoriteLesson = async (id: string) => {
+    const target = lessons.find(l => l.id === id);
+    if (!target) return;
+    const updated = { ...target, isFavorite: !target.isFavorite };
+    await handleSaveLesson(updated);
+  };
+
+  // Save / Update Song to Song Bank
+  const handleSaveSong = async (songToSave: Song) => {
+    const activeUid = auth.currentUser?.uid || user?.uid;
+    if (!activeUid) return;
+
+    const songWithUser: Song = {
+      ...songToSave,
+      userId: activeUid,
+      createdAt: songToSave.createdAt || new Date().toISOString()
+    };
+
+    setSongs(prev => {
+      const currentList = prev || [];
+      const exists = currentList.some(x => x && x.id === songWithUser.id);
+      return exists
+        ? currentList.map(x => x && x.id === songWithUser.id ? songWithUser : x)
+        : [songWithUser, ...currentList];
+    });
+
+    if (db && auth.currentUser) {
+      try {
+        const docRef = doc(db, 'songs', songWithUser.id);
+        await setDoc(docRef, cleanForFirestore(songWithUser), { merge: true });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `songs/${songWithUser.id}`);
+      }
+    }
+  };
+
+  // Delete Song from Song Bank
+  const handleDeleteSong = async (id: string) => {
+    setSongs(prev => (prev || []).filter(s => s && s.id !== id));
+
+    if (auth.currentUser && db) {
+      try {
+        await deleteDoc(doc(db, 'songs', id));
+      } catch (e) {
+        handleFirestoreError(e, OperationType.DELETE, `songs/${id}`);
+      }
+    }
+  };
+
+  // Save / Update Game to Game Bank
+  const handleSaveGame = async (gameToSave: Game) => {
+    const activeUid = auth.currentUser?.uid || user?.uid;
+    if (!activeUid) return;
+
+    const gameWithUser: Game = {
+      ...gameToSave,
+      userId: activeUid,
+      createdAt: gameToSave.createdAt || new Date().toISOString()
+    };
+
+    setGames(prev => {
+      const currentList = prev || [];
+      const exists = currentList.some(x => x && x.id === gameWithUser.id);
+      return exists
+        ? currentList.map(x => x && x.id === gameWithUser.id ? gameWithUser : x)
+        : [gameWithUser, ...currentList];
+    });
+
+    if (db && auth.currentUser) {
+      try {
+        const docRef = doc(db, 'games', gameWithUser.id);
+        await setDoc(docRef, cleanForFirestore(gameWithUser), { merge: true });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `games/${gameWithUser.id}`);
+      }
+    }
+  };
+
+  // Delete Game from Game Bank
+  const handleDeleteGame = async (id: string) => {
+    setGames(prev => (prev || []).filter(g => g && g.id !== id));
+
+    if (auth.currentUser && db) {
+      try {
+        await deleteDoc(doc(db, 'games', id));
+      } catch (e) {
+        handleFirestoreError(e, OperationType.DELETE, `games/${id}`);
+      }
+    }
+  };
+
+  // Save / Update Bible Lesson to Bible Bank
+  const handleSaveBibleLesson = async (bLessonToSave: BibleLesson) => {
+    const activeUid = auth.currentUser?.uid || user?.uid;
+    if (!activeUid) return;
+
+    const bibleWithUser: BibleLesson = {
+      ...bLessonToSave,
+      userId: activeUid,
+      createdAt: bLessonToSave.createdAt || new Date().toISOString()
+    };
+
+    setBibleLessons(prev => {
+      const currentList = prev || [];
+      const exists = currentList.some(x => x && x.id === bibleWithUser.id);
+      return exists
+        ? currentList.map(x => x && x.id === bibleWithUser.id ? bibleWithUser : x)
+        : [bibleWithUser, ...currentList];
+    });
+
+    if (db && auth.currentUser) {
+      try {
+        const docRef = doc(db, 'bibleLessons', bibleWithUser.id);
+        await setDoc(docRef, cleanForFirestore(bibleWithUser), { merge: true });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `bibleLessons/${bibleWithUser.id}`);
+      }
+    }
+  };
+
+  // Delete Bible Lesson
+  const handleDeleteBibleLesson = async (id: string) => {
+    setBibleLessons(prev => (prev || []).filter(b => b && b.id !== id));
+
+    if (auth.currentUser && db) {
+      try {
+        await deleteDoc(doc(db, 'bibleLessons', id));
+      } catch (e) {
+        handleFirestoreError(e, OperationType.DELETE, `bibleLessons/${id}`);
+      }
+    }
+  };
+
+  // Toggle Favorite Bible Lesson
+  const handleToggleFavoriteBible = async (id: string) => {
+    const target = bibleLessons.find(b => b.id === id);
+    if (!target) return;
+    const updated = { ...target, isFavorite: !target.isFavorite };
+    await handleSaveBibleLesson(updated);
   };
 
   // Save School Settings
   const handleSaveSettings = async (newSettings: SchoolSettings) => {
-    setSettings(newSettings);
-    localStorage.setItem('schoolSettings', JSON.stringify(newSettings));
-
     const activeUid = auth.currentUser?.uid || user?.uid;
+    const settingsWithUser = { ...newSettings, userId: activeUid || '' };
+    setSettings(settingsWithUser);
+    localStorage.setItem('schoolSettings', JSON.stringify(settingsWithUser));
+
     if (activeUid && db) {
       try {
-        await setDoc(doc(db, 'settings', activeUid), cleanForFirestore({ ...newSettings, userId: activeUid }), { merge: true });
+        await setDoc(doc(db, 'settings', activeUid), cleanForFirestore(settingsWithUser), { merge: true });
       } catch (err) {
-        console.warn("Error saving settings to Firestore:", err);
+        handleFirestoreError(err, OperationType.WRITE, `settings/${activeUid}`);
       }
     }
 
@@ -464,59 +785,9 @@ export default function App() {
 
   // New Fresh Planning Creation with pre-filled routines and schedules (13:00 to 17:15)
   const handleCreateNewPlanning = () => {
-    const weekData = getWeekDates();
-    const newPlanning: WeeklyPlanning = {
-      id: `planning-${Date.now()}`,
-      userId: user?.uid || 'default-user',
-      schoolName: settings?.schoolName || 'Escola de Educação Infantil Cristão de Curitiba',
-      className: settings?.defaultClass || 'KINDER 3',
-      year: new Date(weekData.monday).getFullYear().toString(),
-      teacher: settings?.teacherName || 'Profe Camila',
-      period: settings?.defaultPeriod || 'Vespertino',
-      week: weekData.weekLabel,
-      startDate: weekData.startDateIso,
-      endDate: weekData.endDateIso,
-      generalTheme: 'Planejamento Semanal Pedagógico',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      days: {
-        segunda: { 
-          dayName: 'Segunda-feira', 
-          dateStr: weekData.daysDdMm.segunda, 
-          subHeader: 'PEDAGÓGICA', 
-          routine: buildDefaultRoutineForDay('seg'), 
-          lessons: [] 
-        },
-        terca: { 
-          dayName: 'Terça-feira', 
-          dateStr: weekData.daysDdMm.terca, 
-          subHeader: 'PEDAGÓGICA', 
-          routine: buildDefaultRoutineForDay('ter'), 
-          lessons: [] 
-        },
-        quarta: { 
-          dayName: 'Quarta-feira', 
-          dateStr: weekData.daysDdMm.quarta, 
-          subHeader: 'PEDAGÓGICA', 
-          routine: buildDefaultRoutineForDay('qua'), 
-          lessons: [] 
-        },
-        quinta: { 
-          dayName: 'Quinta-feira', 
-          dateStr: weekData.daysDdMm.quinta, 
-          subHeader: 'PEDAGÓGICA', 
-          routine: buildDefaultRoutineForDay('qui'), 
-          lessons: [] 
-        },
-        sexta: { 
-          dayName: 'Sexta-feira', 
-          dateStr: weekData.daysDdMm.sexta, 
-          subHeader: 'PEDAGÓGICA', 
-          routine: buildDefaultRoutineForDay('sex'), 
-          lessons: [] 
-        }
-      }
-    };
+    const activeUid = auth.currentUser?.uid || user?.uid;
+    if (!activeUid) return;
+    const newPlanning = createFreshPlanning(activeUid, settings);
     
     // Set active draft without adding to saved plannings until explicitly saved
     setCurrentPlanning(newPlanning);
@@ -557,14 +828,6 @@ export default function App() {
       <LoginGate 
         darkMode={darkMode} 
         setDarkMode={setDarkMode} 
-        onLocalGuestLogin={() => {
-          setUser({
-            uid: 'guest-' + Date.now(),
-            email: 'visitante@escola.com',
-            displayName: 'Professor(a) Visitante',
-            isAnonymous: true
-          });
-        }}
       />
     );
   }
@@ -632,9 +895,7 @@ export default function App() {
             settings={settings}
             onOpenAiAssistant={() => setAiAssistantOpen(true)}
             savedLessons={lessons}
-            onSaveLessonToBank={(newSaved) => {
-              setLessons([newSaved, ...lessons]);
-            }}
+            onSaveLessonToBank={handleSaveLesson}
             stories={stories}
             onSaveStoryToBank={handleSaveStory}
             bibleLessons={bibleLessons}
@@ -659,13 +920,9 @@ export default function App() {
         {activeTab === 'banco-aulas' && (
           <LessonBank
             lessons={lessons || []}
-            onSaveLesson={(l) => {
-              const currentList = lessons || [];
-              const exists = currentList.some(x => x && x.id === l.id);
-              setLessons(exists ? currentList.map(x => x && x.id === l.id ? l : x) : [l, ...currentList]);
-            }}
-            onDeleteLesson={(id) => setLessons((lessons || []).filter(l => l && l.id !== id))}
-            onToggleFavorite={(id) => setLessons((lessons || []).map(l => l && l.id === id ? { ...l, isFavorite: !l.isFavorite } : l))}
+            onSaveLesson={handleSaveLesson}
+            onDeleteLesson={handleDeleteLesson}
+            onToggleFavorite={handleToggleFavoriteLesson}
           />
         )}
 
@@ -680,37 +937,25 @@ export default function App() {
         {activeTab === 'banco-musicas' && (
           <SongBank
             songs={songs || []}
-            onSaveSong={(s) => {
-              const currentList = songs || [];
-              const exists = currentList.some(x => x && x.id === s.id);
-              setSongs(exists ? currentList.map(x => x && x.id === s.id ? s : x) : [s, ...currentList]);
-            }}
-            onDeleteSong={(id) => setSongs((songs || []).filter(s => s && s.id !== id))}
+            onSaveSong={handleSaveSong}
+            onDeleteSong={handleDeleteSong}
           />
         )}
 
         {activeTab === 'banco-brincadeiras' && (
           <GameBank
             games={games || []}
-            onSaveGame={(g) => {
-              const currentList = games || [];
-              const exists = currentList.some(x => x && x.id === g.id);
-              setGames(exists ? currentList.map(x => x && x.id === g.id ? g : x) : [g, ...currentList]);
-            }}
-            onDeleteGame={(id) => setGames((games || []).filter(g => g && g.id !== id))}
+            onSaveGame={handleSaveGame}
+            onDeleteGame={handleDeleteGame}
           />
         )}
 
         {(activeTab === 'banco-materiais' || activeTab === 'banco-biblico') && (
           <BibleBank
             bibleLessons={bibleLessons || []}
-            onSaveBibleLesson={(bLesson) => {
-              const currentList = bibleLessons || [];
-              const exists = currentList.some(x => x && x.id === bLesson.id);
-              setBibleLessons(exists ? currentList.map(x => x && x.id === bLesson.id ? bLesson : x) : [bLesson, ...currentList]);
-            }}
-            onDeleteBibleLesson={(id) => setBibleLessons((bibleLessons || []).filter(x => x && x.id !== id))}
-            onToggleFavorite={(id) => setBibleLessons((bibleLessons || []).map(x => x && x.id === id ? { ...x, isFavorite: !x.isFavorite } : x))}
+            onSaveBibleLesson={handleSaveBibleLesson}
+            onDeleteBibleLesson={handleDeleteBibleLesson}
+            onToggleFavorite={handleToggleFavoriteBible}
           />
         )}
 
@@ -743,16 +988,21 @@ export default function App() {
       <AiAssistantModal
         isOpen={aiAssistantOpen}
         onClose={() => setAiAssistantOpen(false)}
-        onSaveToBank={(lesson) => setLessons([lesson, ...lessons])}
+        onSaveToBank={handleSaveLesson}
         defaultClass={settings?.defaultClass || 'KINDER 3'}
         defaultTeacher={settings?.teacherName || 'Profe Camila'}
-        onApplyPlanning={(newPlanning) => {
-          setPlannings([newPlanning, ...plannings]);
-          setCurrentPlanning(newPlanning);
+        onApplyPlanning={async (newPlanning) => {
+          const activeUid = auth.currentUser?.uid || user?.uid;
+          if (!activeUid) return;
+          const withUid = { ...newPlanning, userId: activeUid };
+          await handleSavePlanningFirebase(withUid);
+          setCurrentPlanning(withUid);
           setActiveTab('novo-planejamento');
           setAiAssistantOpen(false);
         }}
-        onApplyLesson={(lessonData) => {
+        onApplyLesson={async (lessonData) => {
+          const activeUid = auth.currentUser?.uid || user?.uid;
+          if (!activeUid) return;
           const newLesson: Lesson = {
             id: `lesson-${Date.now()}`,
             subject: lessonData.subject || 'LINGUAGEM',
@@ -768,7 +1018,7 @@ export default function App() {
           // Automatically save AI lesson to lesson bank as well
           const savedAiLesson: SavedLesson = {
             id: `ai-lesson-${Date.now()}`,
-            userId: 'current-user',
+            userId: activeUid,
             name: lessonData.name || lessonData.theme || 'Aula Gerada por IA',
             subject: newLesson.subject,
             theme: newLesson.theme,
@@ -779,7 +1029,7 @@ export default function App() {
             notes: newLesson.notes,
             createdAt: new Date().toISOString()
           };
-          setLessons(prev => [savedAiLesson, ...prev]);
+          await handleSaveLesson(savedAiLesson);
 
           if (currentPlanning) {
             const dayKey = 'segunda';
@@ -796,8 +1046,7 @@ export default function App() {
               },
               updatedAt: new Date().toISOString()
             };
-            setCurrentPlanning(updatedPlanning);
-            setPlannings(plannings.map(p => p.id === updatedPlanning.id ? updatedPlanning : p));
+            await handleSavePlanningFirebase(updatedPlanning);
           }
           setActiveTab('novo-planejamento');
           setAiAssistantOpen(false);

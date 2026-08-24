@@ -44,6 +44,7 @@ import {
   Story,
   BibleLesson
 } from '../types';
+import { auth } from '../lib/firebase';
 import { RichTextEditor } from './RichTextEditor';
 import { ImageUploader } from './ImageUploader';
 import { BnccSelectorModal } from './BnccSelectorModal';
@@ -60,7 +61,7 @@ import { DEFAULT_MATERIALS } from '../data/materialsData';
 interface PlanningEditorProps {
   currentPlanning: WeeklyPlanning;
   onChangePlanning: (planning: WeeklyPlanning) => void;
-  onSaveFirebase: (planning: WeeklyPlanning) => void;
+  onSaveFirebase: (planning: WeeklyPlanning) => Promise<{ success: boolean; error?: string }> | void;
   settings: SchoolSettings | null;
   onOpenAiAssistant: () => void;
   savedLessons: SavedLesson[];
@@ -225,7 +226,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
       if (onSaveLessonToBank) {
         onSaveLessonToBank({
           id: `ai-block-${Date.now()}`,
-          userId: 'current-user',
+          userId: auth.currentUser?.uid || currentPlanning.userId || '',
           name: updatedLesson.theme || updatedLesson.subject,
           subject: updatedLesson.subject,
           theme: updatedLesson.theme,
@@ -253,7 +254,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   const handleExportLessonToBank = (lesson: Lesson) => {
     const saved: SavedLesson = {
       id: `exported-${Date.now()}`,
-      userId: 'current-user',
+      userId: auth.currentUser?.uid || currentPlanning.userId || '',
       name: lesson.theme || lesson.subject || 'Aula do Planejamento',
       subject: lesson.subject || 'LINGUAGEM',
       theme: lesson.theme || '',
@@ -282,10 +283,28 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
 
   const isDirty = JSON.stringify(currentPlanning) !== lastSavedSnapshot;
 
-  const handleSave = () => {
-    onSaveFirebase(currentPlanning);
-    setLastSavedSnapshot(JSON.stringify(currentPlanning));
-    setSaveStatus('Salvo com sucesso!');
+  const handleSave = async () => {
+    if (!auth.currentUser?.uid) {
+      alert('Você precisa estar autenticado para salvar planejamentos.');
+      return;
+    }
+    setSaveStatus('Salvando...');
+    try {
+      const res = await onSaveFirebase(currentPlanning);
+      if (res && res.success === false) {
+        setSaveStatus(res.error || 'Erro ao salvar no Firebase');
+        alert(`Erro ao salvar no Firebase: ${res.error}`);
+      } else {
+        setLastSavedSnapshot(JSON.stringify(currentPlanning));
+        setSaveStatus('Salvo na nuvem');
+        setToastMessage('Planejamento salvo e sincronizado na nuvem!');
+        setTimeout(() => setToastMessage(''), 3500);
+        setTimeout(() => setSaveStatus(''), 3500);
+      }
+    } catch (e: any) {
+      setSaveStatus('Erro ao salvar');
+      alert(e?.message || 'Erro ao persistir no Firebase');
+    }
   };
 
   const handleCloseEditor = () => {

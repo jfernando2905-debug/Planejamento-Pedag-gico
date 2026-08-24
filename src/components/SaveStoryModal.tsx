@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, BookMarked, Save, AlertTriangle, Sparkles, Check, RefreshCw } from 'lucide-react';
 import { Story } from '../types';
+import { auth } from '../lib/firebase';
 import { ImageUploader } from './ImageUploader';
 import { RichTextEditor } from './RichTextEditor';
 import { findDuplicateStory } from '../lib/storyUtils';
@@ -66,7 +67,7 @@ export const SaveStoryModal: React.FC<SaveStoryModalProps> = ({
 
     const savedStory: Story = {
       id: storyIdToUse,
-      userId: existingObj?.userId || 'current-user',
+      userId: existingObj?.userId || (auth.currentUser?.uid || ''),
       title: title.trim(),
       author: author.trim(),
       description,

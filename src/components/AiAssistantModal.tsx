@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Sparkles, Send, Check, Calendar, BookOpen, AlertCircle, Layers } from 'lucide-react';
 import { SavedLesson, WeeklyPlanning } from '../types';
+import { auth } from '../lib/firebase';
 
 interface AiAssistantModalProps {
   isOpen: boolean;
@@ -114,7 +115,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
 
     const newPlanning: WeeklyPlanning = {
       id: `planning-ai-${Date.now()}`,
-      userId: 'current-user',
+      userId: auth.currentUser?.uid || '',
       className: generatedPlanning.className || planningClassName || 'KINDER 3',
       year: new Date().getFullYear().toString(),
       teacher: defaultTeacher,
@@ -266,7 +267,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     if (onSaveToBank) {
       const newLesson: SavedLesson = {
         id: `ai-lesson-${Date.now()}`,
-        userId: 'current-user',
+        userId: auth.currentUser?.uid || '',
         name: generatedLesson.nome || 'Aula Gerada por IA',
         subject: generatedLesson.disciplina || subject,
         theme: generatedLesson.tema || prompt,
