@@ -97,6 +97,28 @@ const SUBJECT_OPTIONS = [
   'EDUCAÇÃO FÍSICA'
 ];
 
+// Helper to extract clean content signature for detecting unsaved user changes,
+// ignoring volatile metadata/timestamps like createdAt and updatedAt
+function getPlanningComparisonSignature(planning: WeeklyPlanning | null | undefined): string {
+  if (!planning) return '';
+  return JSON.stringify({
+    id: planning.id,
+    schoolName: planning.schoolName || '',
+    className: planning.className || '',
+    year: planning.year || '',
+    teacher: planning.teacher || '',
+    period: planning.period || '',
+    week: planning.week || '',
+    startDate: planning.startDate || '',
+    endDate: planning.endDate || '',
+    generalTheme: planning.generalTheme || '',
+    project: planning.project || '',
+    bookWorked: planning.bookWorked || '',
+    generalNotes: planning.generalNotes || '',
+    days: planning.days || {}
+  });
+}
+
 export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   currentPlanning,
   onChangePlanning,
@@ -274,14 +296,14 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   };
   
   // Track saved snapshot to detect unsaved modifications
-  const [lastSavedSnapshot, setLastSavedSnapshot] = useState<string>(() => JSON.stringify(currentPlanning));
+  const [lastSavedSnapshot, setLastSavedSnapshot] = useState<string>(() => getPlanningComparisonSignature(currentPlanning));
 
   useEffect(() => {
     // When switching to a different planning, reset initial snapshot
-    setLastSavedSnapshot(JSON.stringify(currentPlanning));
+    setLastSavedSnapshot(getPlanningComparisonSignature(currentPlanning));
   }, [currentPlanning.id]);
 
-  const isDirty = JSON.stringify(currentPlanning) !== lastSavedSnapshot;
+  const isDirty = getPlanningComparisonSignature(currentPlanning) !== lastSavedSnapshot;
 
   const handleSave = async () => {
     if (!auth.currentUser?.uid) {
@@ -295,7 +317,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
         setSaveStatus(res.error || 'Erro ao salvar no Firebase');
         alert(`Erro ao salvar no Firebase: ${res.error}`);
       } else {
-        setLastSavedSnapshot(JSON.stringify(currentPlanning));
+        // Mark as clean only after Firestore confirms successful save
+        setLastSavedSnapshot(getPlanningComparisonSignature(currentPlanning));
         setSaveStatus('Salvo na nuvem');
         setToastMessage('Planejamento salvo e sincronizado na nuvem!');
         setTimeout(() => setToastMessage(''), 3500);
@@ -823,7 +846,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
               ) : (
                 <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  Salvo
+                  Todas as alterações salvas
                 </span>
               )}
             </div>
@@ -2079,8 +2102,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
               </button>
               <button
                 id="unsaved-modal-save-btn"
-                onClick={() => {
-                  handleSave();
+                onClick={async () => {
+                  await handleSave();
                   setUnsavedModalOpen(false);
                   onClose?.();
                 }}
