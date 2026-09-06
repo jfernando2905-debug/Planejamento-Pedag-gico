@@ -382,6 +382,15 @@ export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: S
           renderRichText(r.description, margin + 6, contentWidth - 8, 9, [51, 65, 85]);
         }
 
+        if (r.bnccCodes && r.bnccCodes.length > 0) {
+          addPageIfNeeded(6);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8);
+          doc.setTextColor(3, 105, 161);
+          doc.text(`BNCC: ${r.bnccCodes.join(', ')}`, margin + 6, y);
+          y += 4.5;
+        }
+
         // Routine Images
         if (r.images && r.images.length > 0) {
           for (const imgSrc of r.images) {

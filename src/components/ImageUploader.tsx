@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Upload, X, Image as ImageIcon, Link as LinkIcon, Eye, Trash2 } from 'lucide-react';
+import { auth, storage, ref, uploadBytes, getDownloadURL } from '../lib/firebase';
 
 interface ImageUploaderProps {
   images?: string[]; // Array of base64 or URLs
@@ -14,9 +15,10 @@ interface ImageUploaderProps {
 }
 
 /**
- * Resizes an image file if needed to keep base64 strings compact and performant.
+ * Resizes an image before upload. It deliberately returns a Blob: new uploads
+ * must never put base64 strings inside a Firestore planning document.
  */
-const compressImage = (file: File, maxWidth = 1200, maxHeight = 1200, quality = 0.85): Promise<string> => {
+const compressImage = (file: File, maxWidth = 1200, maxHeight = 1200, quality = 0.85): Promise<Blob> => {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.readAsDataURL(file);
@@ -43,9 +45,12 @@ const compressImage = (file: File, maxWidth = 1200, maxHeight = 1200, quality = 
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.drawImage(img, 0, 0, width, height);
-          resolve(canvas.toDataURL(file.type === 'image/png' ? 'image/png' : 'image/jpeg', quality));
+          canvas.toBlob((blob) => {
+            if (blob) resolve(blob);
+            else reject(new Error('Não foi possível preparar a imagem.'));
+          }, file.type === 'image/png' ? 'image/png' : 'image/jpeg', quality);
         } else {
-          resolve(event.target?.result as string);
+          reject(new Error('Canvas indisponível para preparar a imagem.'));
         }
       };
       img.onerror = (err) => reject(err);
@@ -71,6 +76,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
   const [previewModalUrl, setPreviewModalUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Normalize current items list
@@ -101,10 +107,15 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
     }
 
     try {
+      const userId = auth.currentUser?.uid;
+      if (!userId) throw Object.assign(new Error('Entre novamente antes de enviar imagens.'), { code: 'unauthenticated' });
       const processedUrls: string[] = [];
       for (const file of validFiles) {
-        const compressedBase64 = await compressImage(file);
-        processedUrls.push(compressedBase64);
+        const blob = await compressImage(file);
+        const extension = blob.type === 'image/png' ? 'png' : 'jpg';
+        const objectPath = `planning-assets/${userId}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
+        const snapshot = await uploadBytes(ref(storage, objectPath), blob, { contentType: blob.type });
+        processedUrls.push(await getDownloadURL(snapshot.ref));
       }
 
       if (multiple && onImagesChange) {
@@ -117,7 +128,8 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
       }
     } catch (err) {
       console.error('Erro ao processar imagem:', err);
-      setErrorMessage('Erro ao carregar a imagem. Tente novamente.');
+      setPendingFiles(validFiles);
+      setErrorMessage('Não foi possível enviar a imagem. O arquivo permanece pronto para tentar novamente.');
     } finally {
       setIsUploading(false);
     }
@@ -225,6 +237,12 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {pendingFiles.length > 0 && (
+        <button type="button" onClick={() => handleFiles(pendingFiles)} className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:underline">
+          Tentar novamente o envio de {pendingFiles.length} imagem(ns)
+        </button>
       )}
 
       {/* Error Message */}

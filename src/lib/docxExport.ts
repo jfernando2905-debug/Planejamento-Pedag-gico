@@ -516,6 +516,24 @@ export async function generatePlanningDOCX(planning: WeeklyPlanning, settings?: 
           docChildren.push(...descParagraphs);
         }
 
+        if (r.bnccCodes && r.bnccCodes.length > 0) {
+          docChildren.push(
+            new Paragraph({
+              spacing: { before: 20, after: 30 },
+              indent: { left: 240 },
+              children: [
+                new TextRun({
+                  text: `BNCC: ${r.bnccCodes.join(', ')}`,
+                  bold: true,
+                  size: 17,
+                  color: '0369A1',
+                  font: 'Calibri',
+                }),
+              ],
+            })
+          );
+        }
+
         // Routine Images
         if (r.images && r.images.length > 0) {
           for (const imgSrc of r.images) {

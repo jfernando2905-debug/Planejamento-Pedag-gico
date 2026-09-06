@@ -8,6 +8,8 @@ interface BnccSelectorModalProps {
   onClose: () => void;
   selectedCodes: string[];
   onSelectCodes: (codes: string[]) => void;
+  defaultAgeFilter?: string;
+  contextTitle?: string;
 }
 
 export const BnccSelectorModal: React.FC<BnccSelectorModalProps> = ({
@@ -15,9 +17,11 @@ export const BnccSelectorModal: React.FC<BnccSelectorModalProps> = ({
   onClose,
   selectedCodes = [],
   onSelectCodes,
+  defaultAgeFilter = 'ALL',
+  contextTitle,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [ageFilter, setAgeFilter] = useState<string>('ALL');
+  const [ageFilter, setAgeFilter] = useState<string>(defaultAgeFilter || 'ALL');
   const [fieldFilter, setFieldFilter] = useState<string>('ALL');
   const [tempCodes, setTempCodes] = useState<string[]>(Array.isArray(selectedCodes) ? selectedCodes : []);
 
@@ -25,8 +29,11 @@ export const BnccSelectorModal: React.FC<BnccSelectorModalProps> = ({
   React.useEffect(() => {
     if (isOpen) {
       setTempCodes(Array.isArray(selectedCodes) ? selectedCodes : []);
+      if (defaultAgeFilter && defaultAgeFilter !== 'ALL') {
+        setAgeFilter(defaultAgeFilter);
+      }
     }
-  }, [isOpen, selectedCodes]);
+  }, [isOpen, selectedCodes, defaultAgeFilter]);
 
   const filteredItems = useMemo(() => {
     return BNCC_DATA.filter((item) => {

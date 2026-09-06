@@ -7,7 +7,10 @@ import {
   collection, 
   doc, 
   setDoc, 
+  getDocs,
   deleteDoc, 
+  writeBatch,
+  deleteField,
   query, 
   where,
   onSnapshot,
@@ -17,6 +20,9 @@ import {
   cleanForFirestore,
   OperationType
 } from './lib/firebase';
+import { listPlanningDrafts, savePlanningDraft, type PlanningDraft } from './lib/planningDrafts';
+import { assertPayloadIsSafe, friendlyPersistenceError, planningMetadata, type PersistenceState } from './lib/planningPersistence';
+import { PlanningErrorBoundary } from './components/PlanningErrorBoundary';
 import { 
   WeeklyPlanning, 
   SavedLesson, 
@@ -65,6 +71,7 @@ function createFreshPlanning(userId: string, currentSettings: SchoolSettings | n
     generalTheme: 'Planejamento Semanal Pedagógico',
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
+    localVersion: 0,
     days: {
       segunda: { 
         dayName: 'Segunda-feira', 
@@ -118,6 +125,9 @@ export default function App() {
   // Data States
   const [plannings, setPlannings] = useState<WeeklyPlanning[]>([]);
   const [currentPlanning, setCurrentPlanning] = useState<WeeklyPlanning | null>(null);
+  const [persistenceState, setPersistenceState] = useState<PersistenceState>('idle');
+  const [persistenceMessage, setPersistenceMessage] = useState<string>('');
+  const [recoveryDraft, setRecoveryDraft] = useState<PlanningDraft | null>(null);
   const [lessons, setLessons] = useState<SavedLesson[]>(SAMPLE_LESSONS);
   const [stories, setStories] = useState<Story[]>(SAMPLE_STORIES);
   const [songs, setSongs] = useState<Song[]>(SAMPLE_SONGS);
@@ -137,6 +147,23 @@ export default function App() {
 
   // Active Unsubscribe Listeners Ref
   const unsubsRef = useRef<Unsubscribe[]>([]);
+  const dirtyPlanningIdsRef = useRef<Set<string>>(new Set());
+  const saveQueuesRef = useRef<Map<string, Promise<unknown>>>(new Map());
+  const localVersionsRef = useRef<Map<string, number>>(new Map());
+  const currentPlanningRef = useRef<WeeklyPlanning | null>(null);
+  const dismissedRecoveryDraftIdsRef = useRef<Set<string>>(new Set());
+
+  const nextLocalVersion = (planning: WeeklyPlanning) => {
+    const knownVersion = localVersionsRef.current.get(planning.id) || 0;
+    const currentVersion = Math.max(knownVersion, planning.localVersion || 0);
+    const nextVersion = currentVersion + 1;
+    localVersionsRef.current.set(planning.id, nextVersion);
+    return nextVersion;
+  };
+
+  useEffect(() => {
+    currentPlanningRef.current = currentPlanning;
+  }, [currentPlanning]);
 
   // Modals
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -278,11 +305,20 @@ export default function App() {
         // 2. Subscribe to User Plannings in Firestore
         try {
           const planningsQuery = query(collection(db, 'plannings'), where('userId', '==', firebaseUser.uid));
-          const unsubPlannings = onSnapshot(planningsQuery, (snapshot) => {
+          const unsubPlannings = onSnapshot(planningsQuery, async (snapshot) => {
             const loadedPlannings: WeeklyPlanning[] = [];
-            snapshot.forEach((docSnap) => {
-              loadedPlannings.push({ id: docSnap.id, ...docSnap.data() } as WeeklyPlanning);
-            });
+            await Promise.all(snapshot.docs.map(async (docSnap) => {
+              const root = docSnap.data() as WeeklyPlanning & { storageFormat?: string };
+              // Legacy records retain `days` in the root. New records hydrate the
+              // same in-memory WeeklyPlanning from five day documents.
+              if (root.storageFormat === 'fragmented') {
+                const daySnapshot = await getDocs(collection(docSnap.ref, 'days'));
+                const days = Object.fromEntries(daySnapshot.docs.map(day => [day.id, day.data()]));
+                loadedPlannings.push({ ...root, id: docSnap.id, days } as WeeklyPlanning);
+              } else {
+                loadedPlannings.push({ id: docSnap.id, ...root } as WeeklyPlanning);
+              }
+            }));
 
             // Sort descending by updatedAt or createdAt
             loadedPlannings.sort((a, b) => {
@@ -291,20 +327,45 @@ export default function App() {
               return timeB - timeA;
             });
 
+            const localDrafts = await listPlanningDrafts(firebaseUser.uid).catch(() => [] as PlanningDraft[]);
+            [...loadedPlannings, ...localDrafts.map(draft => draft.planning)].forEach(planning => {
+              localVersionsRef.current.set(
+                planning.id,
+                Math.max(localVersionsRef.current.get(planning.id) || 0, planning.localVersion || 0),
+              );
+            });
+            const recoverable = localDrafts.find(draft => {
+              const remote = loadedPlannings.find(planning => planning.id === draft.planningId);
+              if (!remote) return true;
+              const localTime = new Date(draft.updatedAt).getTime();
+              const remoteTime = new Date(remote.updatedAt || 0).getTime();
+              return draft.localVersion > (remote.remoteRevision || 0) || localTime > remoteTime;
+            });
+            if (recoverable && !dismissedRecoveryDraftIdsRef.current.has(recoverable.planningId)) {
+              setRecoveryDraft(prev => prev || recoverable);
+            }
+
             if (loadedPlannings.length > 0) {
-              setPlannings(loadedPlannings);
+              setPlannings(previous => {
+                const remoteById = new Map(loadedPlannings.map(planning => [planning.id, planning]));
+                const protectedLocal = previous.filter(planning => dirtyPlanningIdsRef.current.has(planning.id));
+                const protectedIds = new Set(protectedLocal.map(planning => planning.id));
+                return [
+                  ...loadedPlannings.map(planning => protectedIds.has(planning.id) ? protectedLocal.find(local => local.id === planning.id)! : planning),
+                  ...protectedLocal.filter(planning => !remoteById.has(planning.id)),
+                ];
+              });
               setCurrentPlanning(prev => {
+                if (prev && dirtyPlanningIdsRef.current.has(prev.id)) return prev;
                 if (!prev) return loadedPlannings[0];
                 const found = loadedPlannings.find(p => p.id === prev.id);
                 return found || loadedPlannings[0];
               });
-              localStorage.setItem('local_plannings', JSON.stringify(loadedPlannings));
             } else {
-              // User has no saved plannings in Firestore: start with a clean in-memory draft
-              const fresh = createFreshPlanning(firebaseUser.uid, settings);
+              // A zero-result remote query must never delete or replace a local draft.
+              const fresh = recoverable?.planning || createFreshPlanning(firebaseUser.uid, settings);
               setPlannings([]);
-              setCurrentPlanning(fresh);
-              localStorage.removeItem('local_plannings');
+              setCurrentPlanning(prev => dirtyPlanningIdsRef.current.has(prev?.id || '') ? prev : fresh);
             }
           }, (err) => {
             handleFirestoreError(err, OperationType.LIST, 'plannings');
@@ -440,7 +501,51 @@ export default function App() {
     };
   }, []);
 
-  // Save Planning to Firebase
+  // Persist every edit locally before it can be replaced by a remote snapshot.
+  useEffect(() => {
+    if (!user?.uid || !currentPlanning) return;
+    const planning = currentPlanning;
+    const timer = window.setTimeout(() => {
+      savePlanningDraft({
+        key: `${user.uid}:${planning.id}`,
+        userId: user.uid,
+        planningId: planning.id,
+        planning,
+        updatedAt: planning.updatedAt || new Date().toISOString(),
+        localVersion: planning.localVersion || 0,
+        remoteRevision: planning.remoteRevision,
+      }).catch(error => console.warn('Não foi possível gravar o rascunho local:', error));
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [currentPlanning, user?.uid]);
+
+  const persistPlanningRemotely = async (planning: WeeklyPlanning, activeUid: string) => {
+    const version = planning.localVersion || 0;
+    const rootData = {
+      ...planningMetadata(planning),
+      userId: activeUid,
+      updatedAt: new Date().toISOString(),
+      storageFormat: 'fragmented' as const,
+      remoteRevision: version,
+      schemaVersion: 2,
+      // During migration this removes legacy content only in the same atomic
+      // commit that creates all day documents.
+      days: deleteField(),
+    };
+    assertPayloadIsSafe(rootData, 'Os metadados do planejamento');
+    const docRef = doc(db, 'plannings', planning.id);
+    const batch = writeBatch(db);
+    batch.set(docRef, cleanForFirestore(rootData), { merge: true });
+    for (const [dayId, day] of Object.entries(planning.days)) {
+      assertPayloadIsSafe(day, `O dia ${dayId}`);
+      batch.set(doc(docRef, 'days', dayId), cleanForFirestore({ ...day, updatedAt: rootData.updatedAt, localVersion: version }), { merge: true });
+    }
+    await batch.commit();
+    return { ...planning, userId: activeUid, updatedAt: rootData.updatedAt, storageFormat: 'fragmented' as const, remoteRevision: version };
+  };
+
+  // Save Planning to Firebase. Calls for one planning are serialized so a later
+  // snapshot can never race a previous full-document write.
   const handleSavePlanningFirebase = async (planningToSave: WeeklyPlanning): Promise<{ success: boolean; error?: string }> => {
     const currentAuthUser = auth.currentUser;
     if (!currentAuthUser?.uid) {
@@ -451,28 +556,53 @@ export default function App() {
       ...planningToSave,
       userId: currentAuthUser.uid,
       updatedAt: new Date().toISOString(),
-      createdAt: planningToSave.createdAt || new Date().toISOString()
+      createdAt: planningToSave.createdAt || new Date().toISOString(),
+      localVersion: planningToSave.localVersion || nextLocalVersion(planningToSave),
     };
 
+    setPersistenceState(navigator.onLine ? 'saving' : 'offline/pending');
+    // Do not wait for debounce: manual Save is never allowed to outrun draft safety.
     try {
-      const cleanedData = cleanForFirestore(planningWithUser);
-      const docRef = doc(db, 'plannings', planningWithUser.id);
-      await setDoc(docRef, cleanedData, { merge: true });
+      await savePlanningDraft({ key: `${currentAuthUser.uid}:${planningWithUser.id}`, userId: currentAuthUser.uid, planningId: planningWithUser.id, planning: planningWithUser, updatedAt: planningWithUser.updatedAt, localVersion: planningWithUser.localVersion || 0, remoteRevision: planningWithUser.remoteRevision });
+      if (!navigator.onLine) {
+        const message = 'Sem conexão: o rascunho foi salvo neste dispositivo e ficará pendente.';
+        setPersistenceState('offline/pending');
+        setPersistenceMessage(message);
+        return { success: false, error: message };
+      }
+      const previous = saveQueuesRef.current.get(planningWithUser.id) || Promise.resolve();
+      const operation = previous.catch(() => undefined).then(() => persistPlanningRemotely(planningWithUser, currentAuthUser.uid));
+      saveQueuesRef.current.set(planningWithUser.id, operation);
+      const confirmed = await operation as WeeklyPlanning;
 
-      // Update local state and cache with fresh updated list
+      localVersionsRef.current.set(planningWithUser.id, planningWithUser.localVersion || 0);
       setPlannings(prev => {
         const exists = prev.some(p => p.id === planningWithUser.id);
-        const next = exists ? prev.map(p => p.id === planningWithUser.id ? planningWithUser : p) : [planningWithUser, ...prev];
-        localStorage.setItem('local_plannings', JSON.stringify(next));
+        const next = exists ? prev.map(p => {
+          if (p.id !== confirmed.id) return p;
+          return (p.localVersion || 0) > (confirmed.localVersion || 0) ? p : confirmed;
+        }) : [confirmed, ...prev];
         return next;
       });
-      setCurrentPlanning(planningWithUser);
+      const hasNewerLocalEdit = currentPlanningRef.current?.id === confirmed.id
+        && (currentPlanningRef.current.localVersion || 0) > (confirmed.localVersion || 0);
+      if (!hasNewerLocalEdit) {
+        dirtyPlanningIdsRef.current.delete(planningWithUser.id);
+        currentPlanningRef.current = confirmed;
+        setCurrentPlanning(prev => prev?.id === confirmed.id ? confirmed : prev);
+        await savePlanningDraft({ key: `${currentAuthUser.uid}:${confirmed.id}`, userId: currentAuthUser.uid, planningId: confirmed.id, planning: confirmed, updatedAt: confirmed.updatedAt, localVersion: confirmed.localVersion || 0, remoteRevision: confirmed.remoteRevision });
+      }
+      setPersistenceState('saved');
+      setPersistenceMessage('Salvo na nuvem');
 
       return { success: true };
     } catch (err: any) {
-      console.error("Firestore Save Error:", err);
+      const diagnostic = friendlyPersistenceError(err);
+      console.error('Planning persistence error', { planningId: planningWithUser.id, operation: 'save', code: diagnostic.code, localVersion: planningWithUser.localVersion, message: err?.message });
       handleFirestoreError(err, OperationType.WRITE, `plannings/${planningWithUser.id}`);
-      return { success: false, error: err?.message || 'Erro ao persistir no Firebase' };
+      setPersistenceState('error');
+      setPersistenceMessage(diagnostic.message);
+      return { success: false, error: diagnostic.message };
     }
   };
 
@@ -799,10 +929,28 @@ export default function App() {
     if (!currentPlanning) return;
     const saved = plannings.find(p => p.id === currentPlanning.id);
     if (saved) {
+      dirtyPlanningIdsRef.current.delete(currentPlanning.id);
       setCurrentPlanning(saved);
     } else if (plannings.length > 0) {
       setCurrentPlanning(plannings[0]);
     }
+  };
+
+  const handleRecoverDraft = () => {
+    if (!recoveryDraft) return;
+    const recovered = recoveryDraft.planning;
+    dirtyPlanningIdsRef.current.add(recovered.id);
+    localVersionsRef.current.set(recovered.id, Math.max(localVersionsRef.current.get(recovered.id) || 0, recovered.localVersion || 0));
+    currentPlanningRef.current = recovered;
+    setCurrentPlanning(recovered);
+    setPlannings(previous => {
+      const exists = previous.some(planning => planning.id === recovered.id);
+      return exists ? previous.map(planning => planning.id === recovered.id ? recovered : planning) : [recovered, ...previous];
+    });
+    setRecoveryDraft(null);
+    setPersistenceState('offline/pending');
+    setPersistenceMessage('Rascunho local recuperado. Salve quando estiver pronto para sincronizar.');
+    setActiveTab('novo-planejamento');
   };
 
   // Loading Screen
@@ -840,6 +988,24 @@ export default function App() {
         <div className="bg-amber-500 text-amber-950 font-extrabold text-xs px-4 py-2 text-center flex items-center justify-center gap-2 shadow-md animate-in fade-in sticky top-0 z-40">
           <WifiOff className="w-4 h-4 flex-shrink-0" />
           <span>Você está navegando no modo offline. Seus dados e planejamentos salvos continuam acessíveis.</span>
+        </div>
+      )}
+
+      {recoveryDraft && (
+        <div className="mx-4 mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 shadow-sm lg:ml-72 lg:mr-8">
+          <p className="font-bold">Encontramos um rascunho local mais recente</p>
+          <p className="mt-1 text-amber-800">Ele foi preservado neste dispositivo e ainda não substituiu o planejamento salvo na nuvem.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" onClick={handleRecoverDraft} className="rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700">
+              Recuperar rascunho
+            </button>
+            <button type="button" onClick={() => {
+              dismissedRecoveryDraftIdsRef.current.add(recoveryDraft.planningId);
+              setRecoveryDraft(null);
+            }} className="rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100">
+              Continuar com a nuvem
+            </button>
+          </div>
         </div>
       )}
 
@@ -884,23 +1050,34 @@ export default function App() {
         )}
 
         {activeTab === 'novo-planejamento' && (
-          <PlanningEditor
-            currentPlanning={currentPlanning}
-            onChangePlanning={(updated) => {
-              setCurrentPlanning(updated);
-              setPlannings(prev => prev.map(p => p.id === updated.id ? updated : p));
-            }}
-            onDiscardChanges={handleDiscardChanges}
-            onSaveFirebase={handleSavePlanningFirebase}
-            settings={settings}
-            onOpenAiAssistant={() => setAiAssistantOpen(true)}
-            savedLessons={lessons}
-            onSaveLessonToBank={handleSaveLesson}
-            stories={stories}
-            onSaveStoryToBank={handleSaveStory}
-            bibleLessons={bibleLessons}
-            onClose={() => setActiveTab('planejamentos')}
-          />
+          <PlanningErrorBoundary>
+            <PlanningEditor
+              currentPlanning={currentPlanning}
+              onChangePlanning={(updated) => {
+                const versioned = {
+                  ...updated,
+                  localVersion: nextLocalVersion(updated),
+                  updatedAt: new Date().toISOString(),
+                };
+                dirtyPlanningIdsRef.current.add(versioned.id);
+                currentPlanningRef.current = versioned;
+                setCurrentPlanning(versioned);
+                setPlannings(prev => prev.map(p => p.id === versioned.id ? versioned : p));
+              }}
+              onDiscardChanges={handleDiscardChanges}
+              onSaveFirebase={handleSavePlanningFirebase}
+              persistenceState={persistenceState}
+              persistenceMessage={persistenceMessage}
+              settings={settings}
+              onOpenAiAssistant={() => setAiAssistantOpen(true)}
+              savedLessons={lessons}
+              onSaveLessonToBank={handleSaveLesson}
+              stories={stories}
+              onSaveStoryToBank={handleSaveStory}
+              bibleLessons={bibleLessons}
+              onClose={() => setActiveTab('planejamentos')}
+            />
+          </PlanningErrorBoundary>
         )}
 
         {activeTab === 'planejamentos' && (

@@ -121,6 +121,66 @@ Faixa Etária: ${ageGroup || "Crianças pequenas (4 a 5 anos - EI03)"}`;
   }
 });
 
+// 1c. AI Contextual BNCC Suggester Route
+app.post("/api/ai/suggest-bncc", async (req, res) => {
+  try {
+    const { title, description, ageGroup, className, generalTheme, project } = req.body;
+
+    if (!title && !description) {
+      return res.status(400).json({ error: "Título ou descrição da atividade é obrigatório." });
+    }
+
+    const ai = getGenAI();
+
+    const systemInstruction = `Você é um coordenador pedagógico especialista na BNCC (Base Nacional Comum Curricular) da Educação Infantil do Brasil.
+Sua missão é sugerir os 3 a 4 objetivos de aprendizagem e desenvolvimento da BNCC mais adequados, precisos e pedagogicamente justificados para a atividade informada pelo professor.
+
+ATENÇÃO À FAIXA ETÁRIA:
+- Bebês (0 a 1 ano e 6 meses): use SOMENTE códigos EI01.
+- Crianças bem pequenas (1 ano e 7 meses a 3 anos e 11 meses): use SOMENTE códigos EI02.
+- Crianças pequenas (4 a 5 anos e 11 meses): use SOMENTE códigos EI03.
+
+Retorne EXCLUSIVAMENTE um JSON no seguinte formato:
+{
+  "suggestions": [
+    {
+      "code": "EI03EF04",
+      "confidence": "high", // "high" | "medium" | "possible"
+      "reason": "Justificativa pedagógica clara e sucinta em 1 frase relacionando a atividade com a habilidade."
+    }
+  ]
+}`;
+
+    const userPrompt = `Turma / Classe: ${className || "KINDER 3"}
+Faixa Etária BNCC: ${ageGroup || "Crianças pequenas (4 a 5 anos - EI03)"}
+Tema da Semana / Projeto: ${generalTheme || project || "Geral"}
+Título da Atividade: "${title || ""}"
+Descrição da Atividade: "${description || ""}"
+
+Analise o contexto pedagógico e retorne os 3 a 4 códigos oficiais da BNCC mais relacionados com suas respectivas justificativas.`;
+
+    const response = await ai.models.generateContent({
+      model: "gemini-3.6-flash",
+      contents: userPrompt,
+      config: {
+        systemInstruction,
+        responseMimeType: "application/json",
+        temperature: 0.3,
+      },
+    });
+
+    const text = response.text || "{}";
+    const parsedData = JSON.parse(text);
+
+    res.json({ success: true, suggestions: parsedData.suggestions || [] });
+  } catch (err: any) {
+    console.error("Erro ao sugerir BNCC com IA:", err);
+    res.status(500).json({
+      error: err?.message || "Falha ao gerar sugestões da BNCC com IA.",
+    });
+  }
+});
+
 // 2. AI Full Weekly Planning Generator Route (5 Days: Segunda a Sexta)
 app.post("/api/ai/generate-planning", async (req, res) => {
   try {

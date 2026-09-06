@@ -27,6 +27,16 @@ export interface BNCCItem {
   fieldName: string; // e.g., 'O eu, o outro e o nós'
   ageGroup: string; // e.g., 'Bebês', 'Crianças bem pequenas', 'Crianças pequenas'
   ageGroupCode: string; // 'EI01', 'EI02', 'EI03'
+  keywords?: string[];
+  relatedRights?: string[];
+}
+
+export interface BNCCRight {
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  iconName?: string;
 }
 
 export interface RoutineItem {
@@ -37,6 +47,7 @@ export interface RoutineItem {
   order: number;
   images?: string[]; // Attached images/photos of activity
   storyId?: string; // Optional linked story ID from Story Bank
+  bnccCodes?: string[]; // Linked BNCC objectives for this routine activity
 }
 
 export interface Lesson {
@@ -86,6 +97,11 @@ export interface WeeklyPlanning {
   };
   createdAt: string;
   updatedAt: string;
+  /** Monotonic client revision used to protect drafts and concurrent saves. */
+  localVersion?: number;
+  /** Revision last confirmed in Firestore's fragmented format. */
+  remoteRevision?: number;
+  storageFormat?: 'monolithic' | 'fragmented';
 }
 
 export interface SavedLesson {

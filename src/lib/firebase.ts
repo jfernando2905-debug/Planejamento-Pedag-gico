@@ -13,6 +13,9 @@ import {
 } from 'firebase/auth';
 import { 
   getFirestore, 
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   collection, 
   doc, 
   setDoc, 
@@ -23,8 +26,11 @@ import {
   deleteDoc, 
   updateDoc,
   onSnapshot,
+  writeBatch,
+  deleteField,
   Unsubscribe
 } from 'firebase/firestore';
+import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
@@ -40,7 +46,19 @@ try {
   console.warn("setPersistence exception:", e);
 }
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId || undefined);
+// Firestore's web cache is explicitly persistent. Draft recovery still uses our
+// own IndexedDB store because SDK cache is not a user-facing recovery guarantee.
+export const db = (() => {
+  try {
+    return initializeFirestore(app, {
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    });
+  } catch (error) {
+    console.warn('Persistent Firestore cache unavailable; using default cache:', error);
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId || undefined);
+  }
+})();
+export const storage = getStorage(app, firebaseConfig.storageBucket);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({
   prompt: 'select_account'
@@ -117,7 +135,11 @@ export {
   where,
   deleteDoc,
   updateDoc,
-  onSnapshot
+  onSnapshot,
+  writeBatch,
+  deleteField
 };
+
+export { ref, uploadBytes, getDownloadURL };
 
 export type { User, Unsubscribe };

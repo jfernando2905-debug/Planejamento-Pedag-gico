@@ -226,6 +226,16 @@ export const PlanningPreviewModal: React.FC<PlanningPreviewModalProps> = ({
                               {r.description && (
                                 <FormattedContent content={r.description} className="text-slate-700 mt-1 leading-relaxed" />
                               )}
+                              {r.bnccCodes && r.bnccCodes.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1 mt-1.5 pt-1.5 border-t border-slate-200">
+                                  <span className="text-[10px] font-bold text-sky-800">BNCC:</span>
+                                  {r.bnccCodes.map(code => (
+                                    <span key={code} className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">
+                                      {code}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                               {r.images && r.images.length > 0 && (
                                 <div className="flex flex-wrap gap-2 mt-2 pt-2 border-t border-slate-200">
                                   {r.images.map((img, imgIdx) => (

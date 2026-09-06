@@ -30,7 +30,8 @@ import {
   FolderDown,
   Search,
   ListChecks,
-  RefreshCw
+  RefreshCw,
+  BarChart3
 } from 'lucide-react';
 import { getWeekDatesFromStartDate, buildDefaultRoutineForDay, formatIsoToBrDate } from '../lib/dateUtils';
 import { convertPlainTextToHtml } from '../lib/richTextUtils';
@@ -48,6 +49,9 @@ import { auth } from '../lib/firebase';
 import { RichTextEditor } from './RichTextEditor';
 import { ImageUploader } from './ImageUploader';
 import { BnccSelectorModal } from './BnccSelectorModal';
+import { RoutineBnccAssistant } from './RoutineBnccAssistant';
+import { WeeklyBnccSummaryModal } from './WeeklyBnccSummaryModal';
+import { getAgeGroupFromClassName } from '../data/bnccData';
 import { PlanningPreviewModal } from './PlanningPreviewModal';
 import { StorySelectorModal } from './StorySelectorModal';
 import { SaveStoryModal } from './SaveStoryModal';
@@ -57,11 +61,14 @@ import { isStoryRoutine, extractStoryTitleFromRoutine, findDuplicateStory } from
 import { generatePlanningPDF } from '../lib/pdfExport';
 import { generatePlanningDOCX } from '../lib/docxExport';
 import { DEFAULT_MATERIALS } from '../data/materialsData';
+import type { PersistenceState } from '../lib/planningPersistence';
 
 interface PlanningEditorProps {
   currentPlanning: WeeklyPlanning;
   onChangePlanning: (planning: WeeklyPlanning) => void;
   onSaveFirebase: (planning: WeeklyPlanning) => Promise<{ success: boolean; error?: string }> | void;
+  persistenceState?: PersistenceState;
+  persistenceMessage?: string;
   settings: SchoolSettings | null;
   onOpenAiAssistant: () => void;
   savedLessons: SavedLesson[];
@@ -132,10 +139,16 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   bibleLessons = [],
   onClose,
   onDiscardChanges
+  ,persistenceState = 'idle'
+  ,persistenceMessage = ''
 }) => {
   const [activeDayKey, setActiveDayKey] = useState<DayKey>('segunda');
   const [bnccModalOpen, setBnccModalOpen] = useState(false);
-  const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
+  const [bnccModalTarget, setBnccModalTarget] = useState<{
+    type: 'routine' | 'lesson';
+    id: string;
+  } | null>(null);
+  const [weeklyBnccSummaryOpen, setWeeklyBnccSummaryOpen] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string>('Salvo');
   const [showImportLessonModal, setShowImportLessonModal] = useState(false);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
@@ -305,10 +318,10 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
 
   const isDirty = getPlanningComparisonSignature(currentPlanning) !== lastSavedSnapshot;
 
-  const handleSave = async () => {
+  const handleSave = async (): Promise<boolean> => {
     if (!auth.currentUser?.uid) {
       alert('Você precisa estar autenticado para salvar planejamentos.');
-      return;
+      return false;
     }
     setSaveStatus('Salvando...');
     try {
@@ -316,6 +329,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
       if (res && res.success === false) {
         setSaveStatus(res.error || 'Erro ao salvar no Firebase');
         alert(`Erro ao salvar no Firebase: ${res.error}`);
+        return false;
       } else {
         // Mark as clean only after Firestore confirms successful save
         setLastSavedSnapshot(getPlanningComparisonSignature(currentPlanning));
@@ -323,10 +337,12 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
         setToastMessage('Planejamento salvo e sincronizado na nuvem!');
         setTimeout(() => setToastMessage(''), 3500);
         setTimeout(() => setSaveStatus(''), 3500);
+        return true;
       }
     } catch (e: any) {
       setSaveStatus('Erro ao salvar');
       alert(e?.message || 'Erro ao persistir no Firebase');
+      return false;
     }
   };
 
@@ -766,16 +782,59 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
     });
   };
 
-  // BNCC Selection Modal trigger
+  // Track all BNCC codes already mobilized in current weekly planning
+  const alreadyUsedCodesInWeek = React.useMemo(() => {
+    const codes: string[] = [];
+    const daysKeys: DayKey[] = ['segunda', 'terca', 'quarta', 'quinta', 'sexta'];
+    for (const k of daysKeys) {
+      const d = currentPlanning.days[k];
+      if (d) {
+        if (Array.isArray(d.routine)) {
+          for (const r of d.routine) {
+            if (Array.isArray(r.bnccCodes)) {
+              codes.push(...r.bnccCodes);
+            }
+          }
+        }
+        if (Array.isArray(d.lessons)) {
+          for (const l of d.lessons) {
+            if (Array.isArray(l.bnccCodes)) {
+              codes.push(...l.bnccCodes);
+            }
+          }
+        }
+      }
+    }
+    return codes;
+  }, [currentPlanning]);
+
+  // BNCC Selection Modal triggers
   const openBnccForLesson = (lessonId: string) => {
-    setActiveLessonId(lessonId);
+    setBnccModalTarget({ type: 'lesson', id: lessonId });
     setBnccModalOpen(true);
   };
 
+  const openBnccForRoutine = (routineId: string) => {
+    setBnccModalTarget({ type: 'routine', id: routineId });
+    setBnccModalOpen(true);
+  };
+
+  const handleUpdateRoutineBncc = (routineId: string, codes: string[]) => {
+    const routineList = currentDay.routine || [];
+    const updated = routineList.map(item => item.id === routineId ? { ...item, bnccCodes: codes } : item);
+    updateDayField({ ...currentDay, routine: updated });
+  };
+
   const handleApplyBnccCodes = (codes: string[]) => {
-    if (activeLessonId) {
-      handleUpdateLesson(activeLessonId, 'bnccCodes', codes);
+    if (bnccModalTarget) {
+      if (bnccModalTarget.type === 'lesson') {
+        handleUpdateLesson(bnccModalTarget.id, 'bnccCodes', codes);
+      } else if (bnccModalTarget.type === 'routine') {
+        handleUpdateRoutineBncc(bnccModalTarget.id, codes);
+      }
     }
+    setBnccModalOpen(false);
+    setBnccModalTarget(null);
   };
 
   // Import lesson from Bank
@@ -854,6 +913,17 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
         </div>
 
         <div className="flex items-center flex-wrap gap-2">
+          {/* Relatório / Cobertura BNCC da Semana */}
+          <button
+            id="planning-bncc-summary-btn"
+            onClick={() => setWeeklyBnccSummaryOpen(true)}
+            className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+            title="Ver cobertura e distribuição dos campos de experiências e direitos da BNCC na semana"
+          >
+            <BarChart3 className="w-4 h-4" />
+            <span>Cobertura BNCC</span>
+          </button>
+
           {/* Visualizar Impressão */}
           <button
             id="planning-preview-btn"
@@ -893,8 +963,11 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition-all"
           >
             <Save className="w-4 h-4" />
-            <span>Salvar</span>
+            <span>{persistenceState === 'saving' ? 'Salvando...' : 'Salvar'}</span>
           </button>
+          {(persistenceState === 'error' || persistenceState === 'offline/pending') && (
+            <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 max-w-56">{persistenceMessage || 'Rascunho local preservado'}</span>
+          )}
 
           {/* Close/Exit Button */}
           {onClose && (
@@ -1426,6 +1499,17 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                       </div>
                     </div>
 
+                    {/* Assistente Pedagógico BNCC para Rotina */}
+                    <RoutineBnccAssistant
+                      routineItem={item}
+                      classNameStr={currentPlanning.className || settings?.defaultClass || ''}
+                      generalTheme={currentPlanning.generalTheme || ''}
+                      project={currentPlanning.project || ''}
+                      alreadyUsedCodesInWeek={alreadyUsedCodesInWeek}
+                      onUpdateBnccCodes={(newCodes) => handleUpdateRoutineBncc(item.id, newCodes)}
+                      onOpenManualSearch={() => openBnccForRoutine(item.id)}
+                    />
+
                     {/* Image Upload for Routine */}
                     <div className="pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
                       <ImageUploader
@@ -1716,13 +1800,33 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
       {/* BNCC Multi Selector Modal */}
       <BnccSelectorModal
         isOpen={bnccModalOpen}
-        onClose={() => setBnccModalOpen(false)}
+        onClose={() => {
+          setBnccModalOpen(false);
+          setBnccModalTarget(null);
+        }}
+        defaultAgeFilter={getAgeGroupFromClassName(currentPlanning.className || '')}
+        contextTitle={
+          bnccModalTarget?.type === 'routine'
+            ? `Rotina: ${currentDay.routine.find(r => r.id === bnccModalTarget.id)?.title || 'Atividade de Rotina'}`
+            : bnccModalTarget?.type === 'lesson'
+            ? `Aula: ${currentDay.lessons.find(l => l.id === bnccModalTarget.id)?.theme || currentDay.lessons.find(l => l.id === bnccModalTarget.id)?.subject || 'Aula'}`
+            : undefined
+        }
         selectedCodes={
-          activeLessonId 
-            ? (currentDay.lessons.find(l => l.id === activeLessonId)?.bnccCodes || [])
+          bnccModalTarget?.type === 'lesson'
+            ? (currentDay.lessons.find(l => l.id === bnccModalTarget.id)?.bnccCodes || [])
+            : bnccModalTarget?.type === 'routine'
+            ? (currentDay.routine.find(r => r.id === bnccModalTarget.id)?.bnccCodes || [])
             : []
         }
         onSelectCodes={handleApplyBnccCodes}
+      />
+
+      {/* Relatório Semanal de Cobertura da BNCC */}
+      <WeeklyBnccSummaryModal
+        isOpen={weeklyBnccSummaryOpen}
+        onClose={() => setWeeklyBnccSummaryOpen(false)}
+        planning={currentPlanning}
       />
 
       {/* Import Lesson from Bank Modal */}
@@ -2103,9 +2207,11 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
               <button
                 id="unsaved-modal-save-btn"
                 onClick={async () => {
-                  await handleSave();
-                  setUnsavedModalOpen(false);
-                  onClose?.();
+                  const didSave = await handleSave();
+                  if (didSave) {
+                    setUnsavedModalOpen(false);
+                    onClose?.();
+                  }
                 }}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center gap-1.5"
               >
