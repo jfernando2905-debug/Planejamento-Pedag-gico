@@ -59,6 +59,29 @@ const compressImage = (file: File, maxWidth = 1200, maxHeight = 1200, quality = 
   });
 };
 
+const IMAGE_OPERATION_TIMEOUT_MS = 45_000;
+
+/**
+ * Firebase keeps upload promises pending while it waits for a connection.
+ * The UI must not look busy forever in that situation: preserve the selected
+ * files and let the teacher retry after showing a useful message.
+ */
+const withImageOperationTimeout = <T,>(operation: Promise<T>, message: string): Promise<T> => {
+  return new Promise<T>((resolve, reject) => {
+    const timeoutId = window.setTimeout(() => reject(new Error(message)), IMAGE_OPERATION_TIMEOUT_MS);
+    operation.then(
+      value => {
+        window.clearTimeout(timeoutId);
+        resolve(value);
+      },
+      error => {
+        window.clearTimeout(timeoutId);
+        reject(error);
+      },
+    );
+  });
+};
+
 export const ImageUploader: React.FC<ImageUploaderProps> = ({
   images = [],
   imageUrl = '',
@@ -111,11 +134,20 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
       if (!userId) throw Object.assign(new Error('Entre novamente antes de enviar imagens.'), { code: 'unauthenticated' });
       const processedUrls: string[] = [];
       for (const file of validFiles) {
-        const blob = await compressImage(file);
+        const blob = await withImageOperationTimeout(
+          compressImage(file),
+          'A preparação da imagem demorou mais que o esperado. Tente uma imagem menor ou em formato JPG/PNG.',
+        );
         const extension = blob.type === 'image/png' ? 'png' : 'jpg';
         const objectPath = `planning-assets/${userId}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
-        const snapshot = await uploadBytes(ref(storage, objectPath), blob, { contentType: blob.type });
-        processedUrls.push(await getDownloadURL(snapshot.ref));
+        const snapshot = await withImageOperationTimeout(
+          uploadBytes(ref(storage, objectPath), blob, { contentType: blob.type }),
+          'O envio da imagem demorou demais. Verifique sua conexão e as regras do Firebase Storage antes de tentar novamente.',
+        );
+        processedUrls.push(await withImageOperationTimeout(
+          getDownloadURL(snapshot.ref),
+          'A imagem foi enviada, mas não foi possível obter o link de acesso. Tente novamente.',
+        ));
       }
 
       if (multiple && onImagesChange) {
@@ -126,10 +158,14 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
       } else if (onImagesChange) {
         onImagesChange([processedUrls[0]]);
       }
-    } catch (err) {
+      setPendingFiles([]);
+    } catch (err: any) {
       console.error('Erro ao processar imagem:', err);
       setPendingFiles(validFiles);
-      setErrorMessage('Não foi possível enviar a imagem. O arquivo permanece pronto para tentar novamente.');
+      const detail = err?.code === 'storage/unauthorized'
+        ? 'O Firebase Storage recusou o envio. Verifique as regras de armazenamento.'
+        : (err?.message || 'Não foi possível enviar a imagem.');
+      setErrorMessage(`${detail} O arquivo permanece pronto para tentar novamente.`);
     } finally {
       setIsUploading(false);
     }
