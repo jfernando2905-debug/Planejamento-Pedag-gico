@@ -30,7 +30,6 @@ import {
   deleteField,
   Unsubscribe
 } from 'firebase/firestore';
-import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
@@ -58,7 +57,6 @@ export const db = (() => {
     return getFirestore(app, firebaseConfig.firestoreDatabaseId || undefined);
   }
 })();
-export const storage = getStorage(app, firebaseConfig.storageBucket);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({
   prompt: 'select_account'
@@ -139,7 +137,5 @@ export {
   writeBatch,
   deleteField
 };
-
-export { ref, uploadBytes, getDownloadURL };
 
 export type { User, Unsubscribe };

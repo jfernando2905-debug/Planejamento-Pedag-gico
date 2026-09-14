@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { Upload, X, Image as ImageIcon, Link as LinkIcon, Eye, Trash2 } from 'lucide-react';
-import { auth, storage, ref, uploadBytes, getDownloadURL } from '../lib/firebase';
+import { auth } from '../lib/firebase';
 
 interface ImageUploaderProps {
   images?: string[]; // Array of base64 or URLs
@@ -62,7 +62,7 @@ const compressImage = (file: File, maxWidth = 1200, maxHeight = 1200, quality = 
 const IMAGE_OPERATION_TIMEOUT_MS = 45_000;
 
 /**
- * Firebase keeps upload promises pending while it waits for a connection.
+ * A browser image operation must not leave the editor in a permanent loading state.
  * The UI must not look busy forever in that situation: preserve the selected
  * files and let the teacher retry after showing a useful message.
  */
@@ -80,6 +80,42 @@ const withImageOperationTimeout = <T,>(operation: Promise<T>, message: string): 
       },
     );
   });
+};
+
+const CLOUDINARY_CLOUD_NAME = 'nfesd7vi';
+const CLOUDINARY_UPLOAD_PRESET = 'planejamento_pedagogico';
+
+interface CloudinaryUploadResponse {
+  secure_url?: string;
+  error?: { message?: string };
+}
+
+const uploadToCloudinary = async (blob: Blob): Promise<string> => {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), IMAGE_OPERATION_TIMEOUT_MS);
+  const formData = new FormData();
+  formData.append('file', blob, 'planejamento.jpg');
+  formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+
+  try {
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, {
+      method: 'POST',
+      body: formData,
+      signal: controller.signal,
+    });
+    const payload = await response.json().catch(() => ({})) as CloudinaryUploadResponse;
+    if (!response.ok || !payload.secure_url) {
+      throw new Error(payload.error?.message || 'O Cloudinary não aceitou esta imagem.');
+    }
+    return payload.secure_url;
+  } catch (error: any) {
+    if (error?.name === 'AbortError') {
+      throw new Error('O envio da imagem demorou demais. Verifique sua conexão e tente novamente.');
+    }
+    throw error;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 };
 
 export const ImageUploader: React.FC<ImageUploaderProps> = ({
@@ -138,16 +174,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
           compressImage(file),
           'A preparação da imagem demorou mais que o esperado. Tente uma imagem menor ou em formato JPG/PNG.',
         );
-        const extension = blob.type === 'image/png' ? 'png' : 'jpg';
-        const objectPath = `planning-assets/${userId}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
-        const snapshot = await withImageOperationTimeout(
-          uploadBytes(ref(storage, objectPath), blob, { contentType: blob.type }),
-          'O envio da imagem demorou demais. Verifique sua conexão e as regras do Firebase Storage antes de tentar novamente.',
-        );
-        processedUrls.push(await withImageOperationTimeout(
-          getDownloadURL(snapshot.ref),
-          'A imagem foi enviada, mas não foi possível obter o link de acesso. Tente novamente.',
-        ));
+        processedUrls.push(await uploadToCloudinary(blob));
       }
 
       if (multiple && onImagesChange) {
@@ -162,8 +189,8 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
     } catch (err: any) {
       console.error('Erro ao processar imagem:', err);
       setPendingFiles(validFiles);
-      const detail = err?.code === 'storage/unauthorized'
-        ? 'O Firebase Storage recusou o envio. Verifique as regras de armazenamento.'
+      const detail = err?.code === 'unauthenticated'
+        ? 'Entre novamente antes de enviar imagens.'
         : (err?.message || 'Não foi possível enviar a imagem.');
       setErrorMessage(`${detail} O arquivo permanece pronto para tentar novamente.`);
     } finally {
