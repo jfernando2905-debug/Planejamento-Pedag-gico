@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { X, Mail, Lock, LogIn, AlertCircle } from 'lucide-react';
 import { 
   auth, 
-  googleProvider, 
-  signInWithPopup, 
+  signInWithGoogle,
+  googleAuthErrorMessage,
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword
 } from '../lib/firebase';
@@ -27,15 +27,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
     try {
       setLoading(true);
       setError('');
-      await signInWithPopup(auth, googleProvider);
+      const method = await signInWithGoogle();
+      if (method === 'redirect') {
+        setError('Abrindo o login do Google em tela cheia…');
+        return;
+      }
       onSuccess();
       onClose();
     } catch (err: any) {
       if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
         return;
       }
-      console.warn("Google Auth popup exception:", err?.message || err);
-      setError("Não foi possível autenticar com o Google neste ambiente. Entre com Email e Senha.");
+      console.warn("Google Auth exception:", err?.code, err?.message || err);
+      setError(googleAuthErrorMessage(err?.code || ''));
     } finally {
       setLoading(false);
     }

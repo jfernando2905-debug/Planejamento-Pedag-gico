@@ -2,7 +2,9 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import { 
   getAuth, 
   GoogleAuthProvider, 
-  signInWithPopup, 
+  signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword, 
   signOut, 
@@ -65,6 +67,87 @@ googleProvider.setCustomParameters({
   prompt: 'select_account'
 });
 
+// ------------------------------------------------------------------
+// Login com Google: popup com fallback para redirect.
+// O signInWithPopup falha em navegadores embutidos (WhatsApp, Instagram),
+// no iOS e quando o popup é bloqueado — e o app só mostrava um erro
+// genérico. Nesses casos o login passa a usar signInWithRedirect, que
+// abre o Google em tela cheia e volta para o app; o resultado é
+// consumido por consumeGoogleRedirectResult() na abertura do app.
+// ------------------------------------------------------------------
+const GOOGLE_REDIRECT_PENDING_KEY = 'google-redirect-pending';
+export const GOOGLE_REDIRECT_ERROR_KEY = 'google-redirect-error';
+
+const POPUP_FALLBACK_CODES = [
+  'auth/popup-blocked',
+  'auth/popup-closed-by-user',
+  'auth/cancelled-popup-request',
+  'auth/operation-not-supported-in-this-environment',
+  'auth/web-storage-unsupported',
+];
+
+/** Tenta o popup; se o ambiente não aceitar popup, usa redirect (navega para o Google). Retorna 'popup' ou 'redirect'. */
+export async function signInWithGoogle(): Promise<'popup' | 'redirect'> {
+  try {
+    await signInWithPopup(auth, googleProvider);
+    return 'popup';
+  } catch (err: any) {
+    if (POPUP_FALLBACK_CODES.includes(err?.code)) {
+      try {
+        sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, '1');
+      } catch {
+        // sessionStorage indisponível — o redirect ainda funciona; só não
+        // saberemos na volta que ele estava pendente.
+      }
+      await signInWithRedirect(auth, googleProvider);
+      return 'redirect';
+    }
+    throw err;
+  }
+}
+
+/** Na abertura do app, consome o resultado de um login por redirect. Guarda o código do erro (se houver) para a tela de login exibir. */
+export async function consumeGoogleRedirectResult(): Promise<void> {
+  let pending = false;
+  try {
+    pending = sessionStorage.getItem(GOOGLE_REDIRECT_PENDING_KEY) === '1';
+    sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+  } catch {
+    pending = false;
+  }
+  try {
+    const result = await getRedirectResult(auth);
+    if (result?.user) return; // login concluído; onAuthStateChanged assume.
+  } catch (err: any) {
+    if (pending || err?.code) {
+      try {
+        sessionStorage.setItem(GOOGLE_REDIRECT_ERROR_KEY, err?.code || 'auth/unknown');
+      } catch {
+        // Sem sessionStorage não há como mostrar o erro na volta.
+      }
+    }
+  }
+}
+
+/** Mensagem em português para cada erro de login com Google. */
+export function googleAuthErrorMessage(code: string): string {
+  switch (code) {
+    case 'auth/unauthorized-domain':
+      return 'Este endereço (planejamento-pedagogico.vercel.app) não está autorizado no Firebase. Peça ao administrador para liberar o domínio em Authentication → Settings → Authorized domains.';
+    case 'auth/popup-blocked':
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return 'Abrindo o login do Google em tela cheia… Se não abrir, tente entrar com Email e Senha.';
+    case 'auth/operation-not-supported-in-this-environment':
+    case 'auth/web-storage-unsupported':
+      return 'Este navegador não suporta a janela de login do Google. Abrindo em tela cheia… Se não abrir, tente entrar com Email e Senha ou abra o app no Chrome/Safari.';
+    case 'auth/network-request-failed':
+      return 'Sem conexão com o Google. Verifique a internet e tente de novo.';
+    default:
+      return 'Não foi possível autenticar com o Google. Tente entrar com Email e Senha.';
+  }
+}
+
 export enum OperationType {
   CREATE = 'create',
   UPDATE = 'update',
@@ -121,6 +204,8 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 
 export {
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,

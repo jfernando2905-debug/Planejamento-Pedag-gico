@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   BookOpen, 
   Sparkles, 
@@ -14,8 +14,9 @@ import {
 } from 'lucide-react';
 import { 
   auth, 
-  googleProvider, 
-  signInWithPopup, 
+  signInWithGoogle,
+  googleAuthErrorMessage,
+  GOOGLE_REDIRECT_ERROR_KEY,
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword
 } from '../lib/firebase';
@@ -32,17 +33,33 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // Se voltou de um login por redirect que falhou, mostra o motivo.
+  useEffect(() => {
+    try {
+      const code = sessionStorage.getItem(GOOGLE_REDIRECT_ERROR_KEY);
+      if (code) {
+        sessionStorage.removeItem(GOOGLE_REDIRECT_ERROR_KEY);
+        setError(googleAuthErrorMessage(code));
+      }
+    } catch {
+      // Sem sessionStorage não há erro de redirect para mostrar.
+    }
+  }, []);
+
   const handleGoogleLogin = async () => {
     try {
       setLoading(true);
       setError('');
-      await signInWithPopup(auth, googleProvider);
+      const method = await signInWithGoogle();
+      if (method === 'redirect') {
+        setError('Abrindo o login do Google em tela cheia…');
+      }
     } catch (err: any) {
       if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
         return;
       }
-      console.warn("Google Auth popup exception:", err?.message || err);
-      setError("Não foi possível autenticar com a janela do Google. Tente entrar com Email e Senha.");
+      console.warn("Google Auth exception:", err?.code, err?.message || err);
+      setError(googleAuthErrorMessage(err?.code || ''));
     } finally {
       setLoading(false);
     }

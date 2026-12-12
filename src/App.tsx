@@ -22,7 +22,8 @@ import {
   User,
   handleFirestoreError,
   cleanForFirestore,
-  OperationType
+  OperationType,
+  consumeGoogleRedirectResult
 } from './lib/firebase';
 import { listPlanningDrafts, getPlanningDraft, savePlanningDraft, removePlanningDraft, type PlanningDraft } from './lib/planningDrafts';
 import { assertPayloadIsSafe, friendlyPersistenceError, planningMetadata, PlanningConflictError, type PersistenceState, type PlanningSaveResult } from './lib/planningPersistence';
@@ -572,6 +573,9 @@ export default function App() {
 
   // Firebase Auth Listener & Real-time Firestore Sync
   useEffect(() => {
+    // Consome o resultado de um login com Google por redirect (fallback do
+    // popup): se falhou, o motivo fica guardado para a tela de login exibir.
+    void consumeGoogleRedirectResult();
     const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser: User | null) => {
       // Clear previous Firestore subscriptions
       unsubsRef.current.forEach(u => u());
