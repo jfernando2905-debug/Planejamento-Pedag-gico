@@ -11,7 +11,8 @@ import {
   Filter, 
   Clock,
   Layers,
-  Eye
+  Eye,
+  CheckCircle2
 } from 'lucide-react';
 import { WeeklyPlanning, SchoolSettings } from '../types';
 import { generatePlanningPDF } from '../lib/pdfExport';
@@ -23,7 +24,7 @@ interface PlanningListProps {
   plannings: WeeklyPlanning[];
   onSelectPlanning: (planning: WeeklyPlanning) => void;
   onDuplicatePlanning: (planning: WeeklyPlanning) => void;
-  onDeletePlanning: (id: string) => void;
+  onDeletePlanning: (id: string) => Promise<boolean> | void;
   onNewPlanning: () => void;
   settings: SchoolSettings | null;
 }
@@ -41,6 +42,40 @@ export const PlanningList: React.FC<PlanningListProps> = ({
   const [classFilter, setClassFilter] = useState('ALL');
   const [previewPlanning, setPreviewPlanning] = useState<WeeklyPlanning | null>(null);
   const [planningToDelete, setPlanningToDelete] = useState<WeeklyPlanning | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [exporting, setExporting] = useState<{ id: string; format: 'pdf' | 'docx' } | null>(null);
+  const [toastMessage, setToastMessage] = useState('');
+
+  const showToast = (message: string) => {
+    setToastMessage(message);
+    setTimeout(() => setToastMessage(''), 4500);
+  };
+
+  const handleExport = async (planning: WeeklyPlanning, format: 'pdf' | 'docx') => {
+    if (exporting) return;
+    setExporting({ id: planning.id, format });
+    try {
+      const result = format === 'pdf'
+        ? await generatePlanningPDF(planning, settings || undefined)
+        : await generatePlanningDOCX(planning, settings || undefined);
+      const label = format === 'pdf' ? 'PDF' : 'Word';
+      if (result.failedImages > 0) {
+        showToast(
+          result.failedImages === 1
+            ? `${label} gerado, mas 1 imagem não pôde ser incluída. Verifique a conexão ou a origem da imagem.`
+            : `${label} gerado, mas ${result.failedImages} imagens não puderam ser incluídas. Verifique a conexão ou a origem das imagens.`
+        );
+      } else {
+        showToast(`${label} gerado com sucesso!`);
+      }
+    } catch (err) {
+      console.error(`Erro ao gerar ${format === 'pdf' ? 'PDF' : 'DOCX'}:`, err);
+      showToast(`Não foi possível gerar o ${format === 'pdf' ? 'PDF' : 'Word'}. Tente novamente.`);
+    } finally {
+      setExporting(null);
+    }
+  };
 
   const safePlannings = Array.isArray(plannings) ? plannings : [];
 
@@ -211,22 +246,26 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                   <div className="flex items-center gap-1">
                     <button
                       id={`list-pdf-btn-${p.id}`}
-                      onClick={() => generatePlanningPDF(p, settings || undefined)}
-                      className="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-950/40 text-red-600 dark:text-red-400 font-bold text-[11px] flex items-center gap-1 transition-colors"
+                      onClick={() => handleExport(p, 'pdf')}
+                      disabled={exporting?.id === p.id}
+                      className="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-950/40 text-red-600 dark:text-red-400 font-bold text-[11px] flex items-center gap-1 transition-colors disabled:opacity-50"
                       title="Exportar PDF"
+                      aria-label={`Exportar PDF do planejamento ${p.className} ${p.week}`}
                     >
                       <FileDown className="w-3.5 h-3.5" />
-                      <span>PDF</span>
+                      <span>{exporting?.id === p.id && exporting.format === 'pdf' ? 'Gerando...' : 'PDF'}</span>
                     </button>
 
                     <button
                       id={`list-docx-btn-${p.id}`}
-                      onClick={() => generatePlanningDOCX(p, settings || undefined)}
-                      className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 font-bold text-[11px] flex items-center gap-1 transition-colors"
+                      onClick={() => handleExport(p, 'docx')}
+                      disabled={exporting?.id === p.id}
+                      className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 font-bold text-[11px] flex items-center gap-1 transition-colors disabled:opacity-50"
                       title="Exportar Word"
+                      aria-label={`Exportar Word do planejamento ${p.className} ${p.week}`}
                     >
                       <FileText className="w-3.5 h-3.5" />
-                      <span>Word</span>
+                      <span>{exporting?.id === p.id && exporting.format === 'docx' ? 'Gerando...' : 'Word'}</span>
                     </button>
                   </div>
 
@@ -249,6 +288,7 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                       }}
                       className="p-1.5 rounded-lg bg-slate-100 hover:bg-red-100 text-slate-400 hover:text-red-600 dark:bg-slate-800 dark:hover:bg-red-950/40 dark:hover:text-red-400 transition-colors"
                       title="Excluir Planejamento"
+                      aria-label={`Excluir planejamento ${p.className} ${p.week}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -267,9 +307,19 @@ export const PlanningList: React.FC<PlanningListProps> = ({
           onClose={() => setPreviewPlanning(null)}
           planning={previewPlanning}
           settings={settings}
-          onExportPdf={() => generatePlanningPDF(previewPlanning, settings || undefined)}
-          onExportDocx={() => generatePlanningDOCX(previewPlanning, settings || undefined)}
+          onExportPdf={() => handleExport(previewPlanning, 'pdf')}
+          onExportDocx={() => handleExport(previewPlanning, 'docx')}
+          isGeneratingPdf={exporting?.id === previewPlanning.id && exporting.format === 'pdf'}
+          isGeneratingDocx={exporting?.id === previewPlanning.id && exporting.format === 'docx'}
         />
+      )}
+
+      {/* Floating Toast Feedback Notification */}
+      {toastMessage && (
+        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-bold animate-in slide-in-from-bottom duration-200 border border-slate-700 dark:border-slate-300">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
+          <span>{toastMessage}</span>
+        </div>
       )}
 
       {/* Delete Confirmation Modal */}
@@ -290,24 +340,40 @@ export const PlanningList: React.FC<PlanningListProps> = ({
               Tem certeza de que deseja excluir o planejamento da turma <strong>"{planningToDelete.className}" ({planningToDelete.week})</strong>?
             </p>
 
+            {deleteError && (
+              <p className="text-xs font-semibold text-red-600 dark:text-red-400">{deleteError}</p>
+            )}
+
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
                 id="delete-modal-cancel-btn"
-                onClick={() => setPlanningToDelete(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                onClick={() => { setPlanningToDelete(null); setDeleteError(''); }}
+                disabled={isDeleting}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
               >
                 Cancelar
               </button>
               <button
                 id="delete-modal-confirm-btn"
-                onClick={() => {
-                  onDeletePlanning(planningToDelete.id);
-                  setPlanningToDelete(null);
+                disabled={isDeleting}
+                onClick={async () => {
+                  setDeleteError('');
+                  setIsDeleting(true);
+                  try {
+                    const ok = await onDeletePlanning(planningToDelete.id);
+                    if (ok === false) {
+                      setDeleteError('Não foi possível excluir. Verifique a conexão e tente novamente.');
+                    } else {
+                      setPlanningToDelete(null);
+                    }
+                  } finally {
+                    setIsDeleting(false);
+                  }
                 }}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-md shadow-red-600/20 transition-all flex items-center gap-1.5"
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-md shadow-red-600/20 transition-all flex items-center gap-1.5 disabled:opacity-60"
               >
                 <Trash2 className="w-4 h-4" />
-                <span>Sim, Excluir</span>
+                <span>{isDeleting ? 'Excluindo…' : 'Sim, Excluir'}</span>
               </button>
             </div>
           </div>

@@ -17,6 +17,40 @@ export function formatDateToDdMm(date: Date): string {
   return `${day}/${month}`;
 }
 
+// Helper to format Date object to DD/MM/YYYY (with year, for display)
+export function formatDateToDdMmYyyy(date: Date): string {
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}/${month}/${date.getFullYear()}`;
+}
+
+// Today's date as YYYY-MM-DD using LOCAL time (never toISOString(), which is
+// UTC and can land on the next day near midnight in Brazil, UTC-3).
+export function getLocalTodayIso(): string {
+  return formatDateToIso(new Date());
+}
+
+// True only when the ISO date (YYYY-MM-DD) is a Monday. The "Data Inicial"
+// field only accepts Mondays: any other weekday is rejected with a warning
+// instead of silently recalculating from a Wednesday, for example.
+export function isMondayIsoDate(dateStr: string): boolean {
+  const parts = dateStr.split('-');
+  if (parts.length !== 3) return false;
+  const date = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+  return !isNaN(date.getTime()) && date.getDay() === 1;
+}
+
+// Full display date (DD/MM/YYYY) of one weekday of the planning week, derived
+// from the planning's Monday (startDate ISO) plus the weekday offset.
+export function getDayFullDateBr(startDateIso: string, dayIndex: number): string {
+  if (!startDateIso) return '';
+  const parts = startDateIso.split('-');
+  if (parts.length !== 3) return '';
+  const date = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10) + dayIndex);
+  if (isNaN(date.getTime())) return '';
+  return formatDateToDdMmYyyy(date);
+}
+
 // Helper to format ISO date string (YYYY-MM-DD) to Brazilian format DD/MM/YYYY
 export function formatIsoToBrDate(dateStr: string): string {
   if (!dateStr) return '';
@@ -73,6 +107,7 @@ export function getWeekDates(referenceDate: Date = new Date()) {
   const weekNum = getWeekNumber(monday);
   const startDdMm = formatDateToDdMm(monday);
   const endDdMm = formatDateToDdMm(sexta);
+  const year = monday.getFullYear();
 
   return {
     monday,
@@ -82,7 +117,7 @@ export function getWeekDates(referenceDate: Date = new Date()) {
     sexta,
     startDateIso: formatDateToIso(monday),
     endDateIso: formatDateToIso(sexta),
-    weekLabel: `Semana ${weekNum} (${startDdMm} à ${endDdMm})`,
+    weekLabel: `Semana ${weekNum} (${startDdMm}/${year} à ${endDdMm}/${year})`,
     weekNum: `Semana ${weekNum}`,
     daysDdMm: {
       segunda: formatDateToDdMm(monday),

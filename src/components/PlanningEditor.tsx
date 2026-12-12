@@ -33,7 +33,7 @@ import {
   RefreshCw,
   BarChart3
 } from 'lucide-react';
-import { getWeekDatesFromStartDate, buildDefaultRoutineForDay, formatIsoToBrDate } from '../lib/dateUtils';
+import { getWeekDatesFromStartDate, buildDefaultRoutineForDay, formatIsoToBrDate, getLocalTodayIso, isMondayIsoDate, getDayFullDateBr } from '../lib/dateUtils';
 import { convertPlainTextToHtml } from '../lib/richTextUtils';
 import { 
   WeeklyPlanning, 
@@ -61,12 +61,15 @@ import { isStoryRoutine, extractStoryTitleFromRoutine, findDuplicateStory } from
 import { generatePlanningPDF } from '../lib/pdfExport';
 import { generatePlanningDOCX } from '../lib/docxExport';
 import { DEFAULT_MATERIALS } from '../data/materialsData';
-import type { PersistenceState } from '../lib/planningPersistence';
+import type { PersistenceState, PlanningConflict, PlanningSaveResult } from '../lib/planningPersistence';
+import { mergeWeeklyPlannings } from '../lib/planningPersistence';
 
 interface PlanningEditorProps {
   currentPlanning: WeeklyPlanning;
   onChangePlanning: (planning: WeeklyPlanning) => void;
-  onSaveFirebase: (planning: WeeklyPlanning) => Promise<{ success: boolean; error?: string }> | void;
+  onSaveFirebase: (planning: WeeklyPlanning, opts?: { force?: boolean }) => Promise<PlanningSaveResult> | void;
+  // C4: called when the user chooses "Manter a da nuvem" in the conflict screen.
+  onAcceptRemotePlanning?: (remote: WeeklyPlanning) => void | Promise<void>;
   persistenceState?: PersistenceState;
   persistenceMessage?: string;
   settings: SchoolSettings | null;
@@ -130,6 +133,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   currentPlanning,
   onChangePlanning,
   onSaveFirebase,
+  onAcceptRemotePlanning,
   settings,
   onOpenAiAssistant,
   savedLessons,
@@ -155,6 +159,12 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   const [unsavedModalOpen, setUnsavedModalOpen] = useState(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isGeneratingDocx, setIsGeneratingDocx] = useState(false);
+
+  // A5: pending delete confirmation (routine or lesson with content).
+  const [pendingDelete, setPendingDelete] = useState<{ kind: 'routine' | 'lesson'; id: string; label: string } | null>(null);
+  // C4: save conflict reported by the server (another device saved first).
+  const [saveConflict, setSaveConflict] = useState<PlanningConflict | null>(null);
+  const [isResolvingConflict, setIsResolvingConflict] = useState(false);
 
   // Story Save / Update Modal State
   const [saveStoryTarget, setSaveStoryTarget] = useState<{
@@ -191,9 +201,10 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   const handleGenerateRoutineWithAi = async (routineItem: RoutineItem) => {
     setGeneratingRoutineId(routineItem.id);
     try {
+      const token = await auth.currentUser?.getIdToken();
       const res = await fetch('/api/ai/generate-routine-item', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
           title: routineItem.title,
           time: routineItem.time,
@@ -222,9 +233,10 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
 
     setIsGeneratingBlockLesson(true);
     try {
+      const token = await auth.currentUser?.getIdToken();
       const res = await fetch('/api/ai/generate-lesson', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
           prompt: blockAiPrompt || blockAiModalLesson.theme || blockAiModalLesson.subject,
           subject: blockAiModalLesson.subject,
@@ -260,7 +272,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
       // Save to lesson bank as well
       if (onSaveLessonToBank) {
         onSaveLessonToBank({
-          id: `ai-block-${Date.now()}`,
+          id: `ai-block-${crypto.randomUUID()}`,
           userId: auth.currentUser?.uid || currentPlanning.userId || '',
           name: updatedLesson.theme || updatedLesson.subject,
           subject: updatedLesson.subject,
@@ -288,7 +300,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   // Export lesson from planning to Bank
   const handleExportLessonToBank = (lesson: Lesson) => {
     const saved: SavedLesson = {
-      id: `exported-${Date.now()}`,
+      id: `exported-${crypto.randomUUID()}`,
       userId: auth.currentUser?.uid || currentPlanning.userId || '',
       name: lesson.theme || lesson.subject || 'Aula do Planejamento',
       subject: lesson.subject || 'LINGUAGEM',
@@ -327,6 +339,13 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
     try {
       const res = await onSaveFirebase(currentPlanning);
       if (res && res.success === false) {
+        // C4: a conflict opens the resolution screen instead of an alert —
+        // the server version is never overwritten silently.
+        if (res.conflict) {
+          setSaveConflict(res.conflict);
+          setSaveStatus('Conflito: escolha qual versão manter');
+          return false;
+        }
         setSaveStatus(res.error || 'Erro ao salvar no Firebase');
         alert(`Erro ao salvar no Firebase: ${res.error}`);
         return false;
@@ -343,6 +362,74 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
       setSaveStatus('Erro ao salvar');
       alert(e?.message || 'Erro ao persistir no Firebase');
       return false;
+    }
+  };
+
+  // C4: conflict resolution. "Manter a minha" re-saves on top of the fresh
+  // server revision (explicit user choice, never silent). "Manter a da nuvem"
+  // discards the local edits for this planning. "Mesclar" unions routines and
+  // lessons by id and saves the merged week.
+  const resolveConflictKeepMine = async () => {
+    if (!saveConflict) return;
+    setIsResolvingConflict(true);
+    try {
+      const res = await onSaveFirebase(currentPlanning, { force: true });
+      if (res && res.success === false && res.conflict) {
+        setSaveConflict(res.conflict);
+        return;
+      }
+      if (res && res.success === false) {
+        alert(`Erro ao salvar: ${res.error || 'tente novamente.'}`);
+        return;
+      }
+      setLastSavedSnapshot(getPlanningComparisonSignature(currentPlanning));
+      setSaveConflict(null);
+      setSaveStatus('Salvo na nuvem');
+      setToastMessage('Sua versão foi salva na nuvem.');
+      setTimeout(() => setToastMessage(''), 3500);
+    } finally {
+      setIsResolvingConflict(false);
+    }
+  };
+
+  const resolveConflictKeepRemote = async () => {
+    if (!saveConflict) return;
+    const remote = saveConflict.remote;
+    setIsResolvingConflict(true);
+    try {
+      await onAcceptRemotePlanning?.(remote);
+      setLastSavedSnapshot(getPlanningComparisonSignature(remote));
+      setSaveConflict(null);
+      setSaveStatus('Versão da nuvem carregada');
+      setToastMessage('A versão da nuvem foi carregada.');
+      setTimeout(() => setToastMessage(''), 3500);
+    } finally {
+      setIsResolvingConflict(false);
+    }
+  };
+
+  const resolveConflictMerge = async () => {
+    if (!saveConflict) return;
+    const merged = mergeWeeklyPlannings(currentPlanning, saveConflict.remote);
+    setIsResolvingConflict(true);
+    try {
+      onChangePlanning(merged);
+      const res = await onSaveFirebase(merged, { force: true });
+      if (res && res.success === false && res.conflict) {
+        setSaveConflict(res.conflict);
+        return;
+      }
+      if (res && res.success === false) {
+        alert(`Erro ao salvar a mesclagem: ${res.error || 'tente novamente.'}`);
+        return;
+      }
+      setLastSavedSnapshot(getPlanningComparisonSignature(merged));
+      setSaveConflict(null);
+      setSaveStatus('Salvo na nuvem');
+      setToastMessage('Versões mescladas e salvas na nuvem!');
+      setTimeout(() => setToastMessage(''), 3500);
+    } finally {
+      setIsResolvingConflict(false);
     }
   };
 
@@ -579,9 +666,21 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   const handleExportPdf = async () => {
     try {
       setIsGeneratingPdf(true);
-      await generatePlanningPDF(currentPlanning, settings || undefined);
+      const result = await generatePlanningPDF(currentPlanning, settings || undefined);
+      if (result.failedImages > 0) {
+        setToastMessage(
+          result.failedImages === 1
+            ? 'PDF gerado, mas 1 imagem não pôde ser incluída. Verifique a conexão ou a origem da imagem.'
+            : `PDF gerado, mas ${result.failedImages} imagens não puderam ser incluídas. Verifique a conexão ou a origem das imagens.`
+        );
+      } else {
+        setToastMessage('PDF gerado com sucesso!');
+      }
+      setTimeout(() => setToastMessage(''), 4500);
     } catch (err) {
       console.error('Erro ao gerar PDF:', err);
+      setToastMessage('Não foi possível gerar o PDF. Tente novamente.');
+      setTimeout(() => setToastMessage(''), 4500);
     } finally {
       setIsGeneratingPdf(false);
     }
@@ -590,9 +689,21 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   const handleExportDocx = async () => {
     try {
       setIsGeneratingDocx(true);
-      await generatePlanningDOCX(currentPlanning, settings || undefined);
+      const result = await generatePlanningDOCX(currentPlanning, settings || undefined);
+      if (result.failedImages > 0) {
+        setToastMessage(
+          result.failedImages === 1
+            ? 'Word gerado, mas 1 imagem não pôde ser incluída. Verifique a conexão ou a origem da imagem.'
+            : `Word gerado, mas ${result.failedImages} imagens não puderam ser incluídas. Verifique a conexão ou a origem das imagens.`
+        );
+      } else {
+        setToastMessage('Word (DOCX) gerado com sucesso!');
+      }
+      setTimeout(() => setToastMessage(''), 4500);
     } catch (err) {
       console.error('Erro ao gerar DOCX:', err);
+      setToastMessage('Não foi possível gerar o Word. Tente novamente.');
+      setTimeout(() => setToastMessage(''), 4500);
     } finally {
       setIsGeneratingDocx(false);
     }
@@ -608,6 +719,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   }, [isDirty]);
 
   // Fill default 13:00 - 17:15 school routine for active day
+  // M8: never overwrites a filled routine — only the missing time slots are
+  // added. A day that already has every default slot is left untouched.
   const handleFillDefaultRoutine = (dayKey: DayKey) => {
     const dayObj = currentPlanning.days[dayKey] || {
       dayName: DAY_LABELS[dayKey],
@@ -616,11 +729,19 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
       lessons: []
     };
     const defaultItems = buildDefaultRoutineForDay(dayKey.substring(0, 3));
+    const existingTimes = new Set((dayObj.routine || []).map(item => item.time));
+    const missing = defaultItems.filter(item => !existingTimes.has(item.time));
+    if (missing.length === 0) {
+      setToastMessage(`A rotina de ${DAY_LABELS[dayKey]} já está completa — nada foi alterado.`);
+      setTimeout(() => setToastMessage(''), 3500);
+      return;
+    }
+    const merged = [...(dayObj.routine || []), ...missing].sort((a, b) => (a.order || 0) - (b.order || 0));
     updateDayField({
       ...dayObj,
-      routine: defaultItems
+      routine: merged
     });
-    setToastMessage(`Rotina padrão (13:00 às 17:15) preenchida para ${DAY_LABELS[dayKey]}!`);
+    setToastMessage(`Rotina padrão preenchida para ${DAY_LABELS[dayKey]} (${missing.length} horário(s) adicionado(s), os existentes foram mantidos)!`);
     setTimeout(() => setToastMessage(''), 3500);
   };
 
@@ -634,8 +755,18 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   };
 
   // Recalculate and auto-populate week dates for Monday-Friday
+  // M5: the start date MUST be a Monday. Any other weekday is rejected with
+  // a warning — the week is never silently recalculated from a Wednesday.
+  // The fallback "today" uses local time, never toISOString() (UTC).
   const handleAutoRecalculateDates = (customStartDate?: string) => {
-    const refDateStr = customStartDate || currentPlanning.startDate || new Date().toISOString().split('T')[0];
+    if (customStartDate && !isMondayIsoDate(customStartDate)) {
+      const parsed = new Date(`${customStartDate}T12:00:00`);
+      const weekday = isNaN(parsed.getTime()) ? '' : parsed.toLocaleDateString('pt-BR', { weekday: 'long' });
+      setToastMessage(`A data inicial precisa ser uma segunda-feira${weekday ? ` — ${customStartDate} é ${weekday}` : ''}. Escolha a segunda-feira da semana.`);
+      setTimeout(() => setToastMessage(''), 5000);
+      return;
+    }
+    const refDateStr = customStartDate || currentPlanning.startDate || getLocalTodayIso();
     const weekData = getWeekDatesFromStartDate(refDateStr);
 
     const safeDays = (currentPlanning.days || {}) as WeeklyPlanning['days'];
@@ -685,7 +816,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   // Routine Handlers
   const handleAddRoutine = () => {
     const newItem: RoutineItem = {
-      id: `r-${Date.now()}`,
+      id: `r-${crypto.randomUUID()}`,
       time: '13:00 – 13:20',
       title: 'NOVA ROTINA',
       description: '- Higienização\n- Chamada',
@@ -703,8 +834,16 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
     updateDayField({ ...currentDay, routine: updated });
   };
 
+  // A5: deleting a routine/lesson with content asks first; empty items are
+  // removed immediately. The confirmation modal calls confirmPendingDelete.
   const handleDeleteRoutine = (id: string) => {
     const routineList = currentDay.routine || [];
+    const target = routineList.find(item => item.id === id);
+    const hasContent = !!target && [target.title, target.description].some(text => (text || '').trim() !== '');
+    if (target && hasContent) {
+      setPendingDelete({ kind: 'routine', id, label: target.title || 'Rotina' });
+      return;
+    }
     updateDayField({
       ...currentDay,
       routine: routineList.filter(item => item.id !== id)
@@ -714,7 +853,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   const handleDuplicateRoutine = (item: RoutineItem) => {
     const duplicated: RoutineItem = {
       ...item,
-      id: `r-${Date.now()}`,
+      id: `r-${crypto.randomUUID()}`,
       title: `${item.title} (Cópia)`
     };
     const routineList = currentDay.routine || [];
@@ -739,7 +878,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   // Lesson Handlers
   const handleAddLesson = () => {
     const newLesson: Lesson = {
-      id: `l-${Date.now()}`,
+      id: `l-${crypto.randomUUID()}`,
       subject: 'LINGUAGEM',
       time: '15:30 – 16:20',
       theme: 'Tema da Aula',
@@ -764,16 +903,42 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
 
   const handleDeleteLesson = (id: string) => {
     const lessonsList = currentDay.lessons || [];
+    const target = lessonsList.find(l => l.id === id);
+    const hasContent = !!target && [target.theme, target.objectives, target.development, (target.materials || []).join(' ')].some(text => (text || '').trim() !== '');
+    if (target && hasContent) {
+      setPendingDelete({ kind: 'lesson', id, label: target.theme || target.subject || 'Aula' });
+      return;
+    }
     updateDayField({
       ...currentDay,
       lessons: lessonsList.filter(l => l.id !== id)
     });
   };
 
+  const confirmPendingDelete = () => {
+    if (!pendingDelete) return;
+    if (pendingDelete.kind === 'routine') {
+      const routineList = currentDay.routine || [];
+      updateDayField({
+        ...currentDay,
+        routine: routineList.filter(item => item.id !== pendingDelete.id)
+      });
+    } else {
+      const lessonsList = currentDay.lessons || [];
+      updateDayField({
+        ...currentDay,
+        lessons: lessonsList.filter(l => l.id !== pendingDelete.id)
+      });
+    }
+    setToastMessage(`${pendingDelete.kind === 'routine' ? 'Rotina' : 'Aula'} "${pendingDelete.label}" excluída.`);
+    setTimeout(() => setToastMessage(''), 3500);
+    setPendingDelete(null);
+  };
+
   const handleDuplicateLesson = (lesson: Lesson) => {
     const duplicated: Lesson = {
       ...lesson,
-      id: `l-${Date.now()}`,
+      id: `l-${crypto.randomUUID()}`,
       theme: `${lesson.theme} (Cópia)`
     };
     updateDayField({
@@ -840,7 +1005,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   // Import lesson from Bank
   const handleImportSavedLesson = (saved: SavedLesson) => {
     const importedLesson: Lesson = {
-      id: `l-${Date.now()}`,
+      id: `l-${crypto.randomUUID()}`,
       subject: saved.subject || 'LINGUAGEM',
       time: '14:00 – 15:00',
       theme: saved.theme || saved.name,
@@ -870,8 +1035,9 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             <button
               id="planning-close-btn"
               onClick={handleCloseEditor}
-              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors flex items-center justify-center shrink-0"
+              className="min-h-11 min-w-11 p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors flex items-center justify-center shrink-0"
               title="Fechar / Voltar aos Planejamentos"
+              aria-label="Fechar / Voltar aos Planejamentos"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
@@ -917,7 +1083,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
           <button
             id="planning-bncc-summary-btn"
             onClick={() => setWeeklyBnccSummaryOpen(true)}
-            className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+            className="min-h-11 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
             title="Ver cobertura e distribuição dos campos de experiências e direitos da BNCC na semana"
           >
             <BarChart3 className="w-4 h-4" />
@@ -928,7 +1094,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
           <button
             id="planning-preview-btn"
             onClick={() => setPreviewModalOpen(true)}
-            className="px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+            className="min-h-11 px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <Eye className="w-4 h-4" />
             <span>Visualizar Impressão</span>
@@ -939,7 +1105,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             id="planning-export-pdf-btn"
             onClick={handleExportPdf}
             disabled={isGeneratingPdf}
-            className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+            className="min-h-11 px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <FileDown className="w-4 h-4" />
             <span>{isGeneratingPdf ? 'Gerando PDF...' : 'Gerar PDF'}</span>
@@ -950,7 +1116,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             id="planning-export-docx-btn"
             onClick={handleExportDocx}
             disabled={isGeneratingDocx}
-            className="px-3 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+            className="min-h-11 px-3 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <FileText className="w-4 h-4" />
             <span>{isGeneratingDocx ? 'Gerando Word...' : 'Gerar Word (DOCX)'}</span>
@@ -960,7 +1126,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
           <button
             id="planning-save-firebase-btn"
             onClick={handleSave}
-            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition-all"
+            className="min-h-11 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition-all"
           >
             <Save className="w-4 h-4" />
             <span>{persistenceState === 'saving' ? 'Salvando...' : 'Salvar'}</span>
@@ -974,7 +1140,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             <button
               id="planning-exit-btn"
               onClick={handleCloseEditor}
-              className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center gap-1.5 transition-colors"
+              className="min-h-11 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center gap-1.5 transition-colors"
               title="Fechar Edição"
             >
               <X className="w-4 h-4" />
@@ -1170,7 +1336,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
               >
                 <span>{DAY_LABELS[key]}</span>
                 <span className="text-[10px] font-medium opacity-75">
-                  {dayObj?.dateStr || ''} • {lessonCount} aula(s)
+                  {getDayFullDateBr(currentPlanning.startDate, DAYS_KEYS.indexOf(key)) || dayObj?.dateStr || ''} • {lessonCount} aula(s)
                 </span>
               </button>
             );
@@ -1316,8 +1482,9 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                           type="button"
                           onClick={() => handleMoveRoutine(idx, 'up')}
                           disabled={idx === 0}
-                          className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
                           title="Mover para cima"
+                          aria-label="Mover para cima"
                         >
                           <ArrowUp className="w-3.5 h-3.5" />
                         </button>
@@ -1325,8 +1492,9 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                           type="button"
                           onClick={() => handleMoveRoutine(idx, 'down')}
                           disabled={idx === currentDay.routine.length - 1}
-                          className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
                           title="Mover para baixo"
+                          aria-label="Mover para baixo"
                         >
                           <ArrowDown className="w-3.5 h-3.5" />
                         </button>
@@ -1334,8 +1502,9 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDuplicateRoutine(item)}
-                          className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-blue-600"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-blue-600"
                           title="Duplicar item"
+                          aria-label="Duplicar item"
                         >
                           <Copy className="w-3.5 h-3.5" />
                         </button>
@@ -1343,8 +1512,9 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDeleteRoutine(item.id)}
-                          className="p-1 rounded hover:bg-red-100 dark:hover:bg-red-950/40 text-slate-400 hover:text-red-600"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-red-100 dark:hover:bg-red-950/40 text-slate-400 hover:text-red-600"
                           title="Excluir item"
+                          aria-label="Excluir item"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1650,16 +1820,18 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDuplicateLesson(lesson)}
-                          className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
                           title="Duplicar aula"
+                          aria-label="Duplicar aula"
                         >
                           <Copy className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteLesson(lesson.id)}
-                          className="p-1.5 rounded-lg hover:bg-red-100 text-slate-400 hover:text-red-600 dark:hover:bg-red-950/40 transition-colors"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded-lg hover:bg-red-100 text-slate-400 hover:text-red-600 dark:hover:bg-red-950/40 transition-colors"
                           title="Excluir aula"
+                          aria-label="Excluir aula"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -2166,6 +2338,101 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
         onSelectBibleLesson={handleSelectBibleLessonForTarget}
         targetTitle={bibleSelectorTarget?.targetTitle}
       />
+
+      {/* A5: confirm deleting a routine/lesson that has content. */}
+      {pendingDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-2xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 shrink-0">
+                <Trash2 className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">Excluir {pendingDelete.kind === 'routine' ? 'rotina' : 'aula'}?</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Esta ação não pode ser desfeita.</p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Tem certeza de que deseja excluir <strong>"{pendingDelete.label}"</strong>? Todo o conteúdo digitado nela será apagado.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmPendingDelete}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-md shadow-red-600/20 transition-all flex items-center gap-1.5"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>Sim, Excluir</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* C4: another device saved this planning first — nothing is overwritten silently. */}
+      {saveConflict && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="p-3 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 shrink-0">
+                <AlertTriangle className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">Este planejamento mudou em outro aparelho</h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">Alguém (ou você, em outro aparelho) salvou uma versão mais recente na nuvem.</p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Sua versão local tem alterações que ainda não foram salvas. Escolha o que fazer — nenhuma opção apaga o trabalho do outro lado sem a sua decisão.
+            </p>
+            <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3 text-xs space-y-1">
+              <p><strong className="text-slate-900 dark:text-white">Sua versão:</strong> {saveConflict.local.week} • atualizada em {saveConflict.local.updatedAt ? formatIsoToBrDate(saveConflict.local.updatedAt.slice(0, 10)) : '—'}</p>
+              <p><strong className="text-slate-900 dark:text-white">Versão da nuvem:</strong> {saveConflict.remote.week} • atualizada em {saveConflict.remote.updatedAt ? formatIsoToBrDate(saveConflict.remote.updatedAt.slice(0, 10)) : '—'}</p>
+            </div>
+            <div className="flex flex-col gap-2 pt-2">
+              <button
+                type="button"
+                onClick={resolveConflictKeepMine}
+                disabled={isResolvingConflict}
+                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all text-left"
+              >
+                Manter a minha versão (sobrescrever a nuvem)
+              </button>
+              <button
+                type="button"
+                onClick={resolveConflictMerge}
+                disabled={isResolvingConflict}
+                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition-all text-left"
+              >
+                Mesclar as duas (juntar rotinas e aulas das duas versões)
+              </button>
+              <button
+                type="button"
+                onClick={resolveConflictKeepRemote}
+                disabled={isResolvingConflict}
+                className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-left"
+              >
+                Manter a versão da nuvem (descartar minhas alterações não salvas)
+              </button>
+              <button
+                type="button"
+                onClick={() => setSaveConflict(null)}
+                disabled={isResolvingConflict}
+                className="px-4 py-2 rounded-xl text-slate-500 dark:text-slate-400 text-xs font-semibold hover:underline self-end"
+              >
+                Decidir depois
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Unsaved Changes Confirmation Modal */}
       {unsavedModalOpen && (

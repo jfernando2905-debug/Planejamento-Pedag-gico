@@ -22,12 +22,15 @@ import {
   getDoc, 
   getDocs, 
   query, 
-  where, 
+  where,
+  limit,
   deleteDoc, 
   updateDoc,
   onSnapshot,
   writeBatch,
   deleteField,
+  runTransaction,
+  serverTimestamp,
   Unsubscribe
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -131,11 +134,14 @@ export {
   getDocs,
   query,
   where,
+  limit,
   deleteDoc,
   updateDoc,
   onSnapshot,
   writeBatch,
-  deleteField
+  deleteField,
+  runTransaction,
+  serverTimestamp
 };
 
 export type { User, Unsubscribe };

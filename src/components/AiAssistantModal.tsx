@@ -52,9 +52,10 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     setGeneratedPlanning(null);
 
     try {
+      const token = await auth.currentUser?.getIdToken();
       const res = await fetch('/api/ai/generate-planning', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
           theme: planningTheme,
           ageGroup: planningAgeGroup,
@@ -88,9 +89,10 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     setGeneratedLesson(null);
 
     try {
+      const token = await auth.currentUser?.getIdToken();
       const res = await fetch('/api/ai/generate-lesson', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ prompt, ageGroup, subject }),
       });
 

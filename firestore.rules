@@ -2,89 +2,268 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helper functions
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
     function isAuthenticated() {
       return request.auth != null;
     }
 
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
+    // E-mail verificado: contas Google já chegam verificadas. Exigido para
+    // ler e escrever qualquer dado do app (não só para criar conta).
+    function isVerified() {
+      return isAuthenticated() && request.auth.token.email_verified == true;
     }
 
-    // Users collection
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    // Dono do documento já existente (leitura/update/delete).
+    function isDocOwner() {
+      return isVerified() && resource.data.userId == request.auth.uid;
+    }
+
+    // Dono do documento que está sendo criado.
+    function isNewDocOwner() {
+      return isVerified()
+        && request.resource.data.userId is string
+        && request.resource.data.userId == request.auth.uid;
+    }
+
+    // Validação de formato (M1): só os campos conhecidos, com tipos e
+    // tamanhos máximos. Listas são limitadas em quantidade de itens (as
+    // regras não permitem validar item a item). Os limites são folgados de
+    // propósito: servem para barrar lixo/ataque, não para apertar saves
+    // legítimos. Documentos antigos sem `userId` não passam mais em leitura
+    // nem escrita — a brecha `!('userId' in resource.data)` foi removida
+    // (C2/C3); se existir algum, o admin precisa atribuir o dono via console.
+
+    // Users collection — perfil da própria usuária.
     match /users/{userId} {
       allow read, write: if isOwner(userId);
     }
 
     // Settings collection (keyed by userId or settingId with userId)
     match /settings/{settingId} {
-      allow read, delete: if isAuthenticated() && (request.auth.uid == settingId || (resource != null && resource.data.userId == request.auth.uid));
-      allow create: if isAuthenticated() && (request.auth.uid == settingId || request.resource.data.userId == request.auth.uid);
-      allow update: if isAuthenticated() && (request.auth.uid == settingId || (resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid));
+      allow read, delete: if isVerified() && (request.auth.uid == settingId || (resource != null && resource.data.userId == request.auth.uid));
+      allow create: if isVerified() && (request.auth.uid == settingId || request.resource.data.userId == request.auth.uid);
+      allow update: if isVerified() && (request.auth.uid == settingId || (resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid));
+    }
+
+    // Validação leve do planejamento (M1): só os campos que o cliente
+    // grava (ver src/types.ts WeeklyPlanning), com teto de tamanho nos
+    // textos livres. O conteúdo dos dias (rotina/aulas) não é validado em
+    // profundidade aqui — o isolamento por dono é a trava principal.
+    function validPlanning(d) {
+      return d.keys().hasOnly(['id', 'userId', 'schoolName', 'className', 'year', 'teacher', 'period', 'week', 'startDate', 'endDate', 'generalTheme', 'project', 'bookWorked', 'generalNotes', 'days', 'createdAt', 'updatedAt', 'localVersion', 'remoteRevision', 'storageFormat'])
+        && d.userId is string && d.userId == request.auth.uid
+        && (!('className' in d) || (d.className is string && d.className.size() <= 100))
+        && (!('schoolName' in d) || (d.schoolName is string && d.schoolName.size() <= 200))
+        && (!('teacher' in d) || (d.teacher is string && d.teacher.size() <= 100))
+        && (!('week' in d) || (d.week is string && d.week.size() <= 100))
+        && (!('generalTheme' in d) || (d.generalTheme is string && d.generalTheme.size() <= 500))
+        && (!('project' in d) || (d.project is string && d.project.size() <= 500))
+        && (!('bookWorked' in d) || (d.bookWorked is string && d.bookWorked.size() <= 300))
+        && (!('generalNotes' in d) || (d.generalNotes is string && d.generalNotes.size() <= 20000))
+        && (!('localVersion' in d) || d.localVersion is number)
+        && (!('remoteRevision' in d) || d.remoteRevision is number)
+        && (!('storageFormat' in d) || (d.storageFormat is string && (d.storageFormat == 'monolithic' || d.storageFormat == 'fragmented')));
     }
 
     // Plannings collection - Strict User Isolation
     match /plannings/{planningId} {
-      allow read, delete: if isAuthenticated() && (resource == null || resource.data.userId == request.auth.uid);
-      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
-      allow update: if isAuthenticated() && resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid;
+      allow read, delete: if isVerified() && (resource == null || resource.data.userId == request.auth.uid);
+      allow create: if isNewDocOwner() && validPlanning(request.resource.data);
+      allow update: if isDocOwner()
+        && request.resource.data.userId == resource.data.userId
+        && validPlanning(request.resource.data);
 
       // New planning records store each weekday separately. Subcollections do
       // not inherit the parent rule, so ownership must be checked explicitly.
       // getAfter supports the first atomic save, when the parent and its days
       // are created together in the same batch.
       match /days/{dayId} {
-        allow read: if isAuthenticated()
+        allow read: if isVerified()
           && get(/databases/$(database)/documents/plannings/$(planningId)).data.userId == request.auth.uid;
-        allow create, update, delete: if isAuthenticated()
+        allow create, update, delete: if isVerified()
           && getAfter(/databases/$(database)/documents/plannings/$(planningId)).data.userId == request.auth.uid;
       }
     }
 
+    // ------------------------------------------------------------------
+    // Bancos da professora (C2/C3): leitura e escrita só do dono.
+    // O cliente precisa filtrar as consultas por userId (where('userId',
+    // '==', uid)) — sem o filtro, a consulta é negada pela regra.
+    // ------------------------------------------------------------------
+
+    function validLesson(d) {
+      return d.keys().hasOnly(['id', 'userId', 'name', 'subject', 'theme', 'objectives', 'bnccCodes', 'development', 'materials', 'games', 'notes', 'images', 'isFavorite', 'createdAt', 'updatedAt'])
+        && d.userId is string && d.userId == request.auth.uid
+        && (!('name' in d) || (d.name is string && d.name.size() >= 1 && d.name.size() <= 200))
+        && (!('subject' in d) || (d.subject is string && d.subject.size() <= 100))
+        && (!('theme' in d) || (d.theme is string && d.theme.size() <= 200))
+        && (!('objectives' in d) || (d.objectives is string && d.objectives.size() <= 10000))
+        && (!('development' in d) || (d.development is string && d.development.size() <= 50000))
+        && (!('bnccCodes' in d) || (d.bnccCodes is list && d.bnccCodes.size() <= 20))
+        && (!('materials' in d) || (d.materials is list && d.materials.size() <= 100))
+        && (!('images' in d) || (d.images is list && d.images.size() <= 20))
+        && (!('games' in d) || (d.games is string && d.games.size() <= 10000))
+        && (!('notes' in d) || (d.notes is string && d.notes.size() <= 10000))
+        && (!('isFavorite' in d) || d.isFavorite is bool)
+        && (!('id' in d) || (d.id is string && d.id.size() <= 200));
+    }
+
     // Lessons
     match /lessons/{lessonId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isAuthenticated() && (resource == null || resource.data.userId == request.auth.uid || !('userId' in resource.data));
+      allow read, delete: if isDocOwner();
+      allow create: if isNewDocOwner()
+        && 'name' in request.resource.data
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && validLesson(request.resource.data);
+      allow update: if isDocOwner()
+        && request.resource.data.userId == resource.data.userId
+        && validLesson(request.resource.data);
+    }
+
+    function validStory(d) {
+      return d.keys().hasOnly(['id', 'userId', 'title', 'author', 'description', 'objectives', 'ageRange', 'imageUrl', 'isFavorite', 'createdAt', 'updatedAt'])
+        && d.userId is string && d.userId == request.auth.uid
+        && (!('title' in d) || (d.title is string && d.title.size() >= 1 && d.title.size() <= 200))
+        && (!('author' in d) || (d.author is string && d.author.size() <= 200))
+        && (!('description' in d) || (d.description is string && d.description.size() <= 20000))
+        && (!('objectives' in d) || (d.objectives is string && d.objectives.size() <= 10000))
+        && (!('ageRange' in d) || (d.ageRange is string && d.ageRange.size() <= 100))
+        && (!('imageUrl' in d) || (d.imageUrl is string && d.imageUrl.size() <= 2000))
+        && (!('isFavorite' in d) || d.isFavorite is bool)
+        && (!('id' in d) || (d.id is string && d.id.size() <= 200));
     }
 
     // Stories
     match /stories/{storyId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isAuthenticated() && (resource == null || resource.data.userId == request.auth.uid || !('userId' in resource.data));
+      allow read, delete: if isDocOwner();
+      allow create: if isNewDocOwner()
+        && 'title' in request.resource.data
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 1
+        && validStory(request.resource.data);
+      allow update: if isDocOwner()
+        && request.resource.data.userId == resource.data.userId
+        && validStory(request.resource.data);
+    }
+
+    function validSong(d) {
+      return d.keys().hasOnly(['id', 'userId', 'name', 'author', 'youtubeUrl', 'objective', 'notes', 'isFavorite', 'createdAt', 'updatedAt'])
+        && d.userId is string && d.userId == request.auth.uid
+        && (!('name' in d) || (d.name is string && d.name.size() >= 1 && d.name.size() <= 200))
+        && (!('author' in d) || (d.author is string && d.author.size() <= 200))
+        && (!('youtubeUrl' in d) || (d.youtubeUrl is string && d.youtubeUrl.size() <= 2000))
+        && (!('objective' in d) || (d.objective is string && d.objective.size() <= 10000))
+        && (!('notes' in d) || (d.notes is string && d.notes.size() <= 10000))
+        && (!('isFavorite' in d) || d.isFavorite is bool)
+        && (!('id' in d) || (d.id is string && d.id.size() <= 200));
     }
 
     // Songs
     match /songs/{songId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isAuthenticated() && (resource == null || resource.data.userId == request.auth.uid || !('userId' in resource.data));
+      allow read, delete: if isDocOwner();
+      allow create: if isNewDocOwner()
+        && 'name' in request.resource.data
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && validSong(request.resource.data);
+      allow update: if isDocOwner()
+        && request.resource.data.userId == resource.data.userId
+        && validSong(request.resource.data);
+    }
+
+    function validGame(d) {
+      return d.keys().hasOnly(['id', 'userId', 'name', 'category', 'materials', 'description', 'objectives', 'ageRange', 'imageUrl', 'isFavorite', 'createdAt', 'updatedAt'])
+        && d.userId is string && d.userId == request.auth.uid
+        && (!('name' in d) || (d.name is string && d.name.size() >= 1 && d.name.size() <= 200))
+        && (!('category' in d) || (d.category is string && d.category.size() <= 100))
+        && (!('materials' in d) || (d.materials is string && d.materials.size() <= 10000))
+        && (!('description' in d) || (d.description is string && d.description.size() <= 20000))
+        && (!('objectives' in d) || (d.objectives is string && d.objectives.size() <= 10000))
+        && (!('ageRange' in d) || (d.ageRange is string && d.ageRange.size() <= 100))
+        && (!('imageUrl' in d) || (d.imageUrl is string && d.imageUrl.size() <= 2000))
+        && (!('isFavorite' in d) || d.isFavorite is bool)
+        && (!('id' in d) || (d.id is string && d.id.size() <= 200));
     }
 
     // Games
     match /games/{gameId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isAuthenticated() && (resource == null || resource.data.userId == request.auth.uid || !('userId' in resource.data));
+      allow read, delete: if isDocOwner();
+      allow create: if isNewDocOwner()
+        && 'name' in request.resource.data
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && validGame(request.resource.data);
+      allow update: if isDocOwner()
+        && request.resource.data.userId == resource.data.userId
+        && validGame(request.resource.data);
+    }
+
+    function validBibleLesson(d) {
+      return d.keys().hasOnly(['id', 'userId', 'title', 'passage', 'principle', 'keyVerse', 'objectives', 'ageRange', 'materials', 'development', 'imageUrl', 'isFavorite', 'createdAt', 'updatedAt'])
+        && d.userId is string && d.userId == request.auth.uid
+        && (!('title' in d) || (d.title is string && d.title.size() >= 1 && d.title.size() <= 200))
+        && (!('passage' in d) || (d.passage is string && d.passage.size() <= 500))
+        && (!('principle' in d) || (d.principle is string && d.principle.size() <= 10000))
+        && (!('keyVerse' in d) || (d.keyVerse is string && d.keyVerse.size() <= 1000))
+        && (!('objectives' in d) || (d.objectives is string && d.objectives.size() <= 10000))
+        && (!('ageRange' in d) || (d.ageRange is string && d.ageRange.size() <= 100))
+        && (!('materials' in d) || (d.materials is string && d.materials.size() <= 10000))
+        && (!('development' in d) || (d.development is string && d.development.size() <= 50000))
+        && (!('imageUrl' in d) || (d.imageUrl is string && d.imageUrl.size() <= 2000))
+        && (!('isFavorite' in d) || d.isFavorite is bool)
+        && (!('id' in d) || (d.id is string && d.id.size() <= 200));
     }
 
     // Bible Lessons
     match /bibleLessons/{bibleLessonId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isAuthenticated() && (resource == null || resource.data.userId == request.auth.uid || !('userId' in resource.data));
+      allow read, delete: if isDocOwner();
+      allow create: if isNewDocOwner()
+        && 'title' in request.resource.data
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 1
+        && validBibleLesson(request.resource.data);
+      allow update: if isDocOwner()
+        && request.resource.data.userId == resource.data.userId
+        && validBibleLesson(request.resource.data);
     }
 
-    // Materials
+    function validMaterial(d) {
+      return d.keys().hasOnly(['id', 'userId', 'name', 'category', 'createdAt', 'updatedAt'])
+        && d.userId is string && d.userId == request.auth.uid
+        && (!('name' in d) || (d.name is string && d.name.size() >= 1 && d.name.size() <= 200))
+        && (!('category' in d) || (d.category is string && d.category.size() <= 100))
+        && (!('id' in d) || (d.id is string && d.id.size() <= 200));
+    }
+
+    // Materials — catálogo da própria professora (antes: qualquer
+    // autenticado lia/escrevia tudo).
     match /materials/{materialId} {
-      allow read, write: if isAuthenticated();
+      allow read, delete: if isDocOwner();
+      allow create: if isNewDocOwner()
+        && 'name' in request.resource.data
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && validMaterial(request.resource.data);
+      allow update: if isDocOwner()
+        && request.resource.data.userId == resource.data.userId
+        && validMaterial(request.resource.data);
     }
 
-    // BNCC Reference
+    // BNCC Reference — dados de referência, leitura pública. NENHUM cliente
+    // escreve aqui (o app nunca gravou em `bncc`): a escrita é só do admin,
+    // pelo console do Firebase ou por seed com credencial de serviço. Essa é
+    // a opção mais segura e não trava o app, porque nada no cliente depende
+    // de escrever nessa coleção.
     match /bncc/{bnccId} {
       allow read: if true;
-      allow write: if isAuthenticated();
+      allow write: if false;
     }
   }
 }

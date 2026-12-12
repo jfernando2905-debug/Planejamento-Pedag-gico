@@ -161,13 +161,15 @@
     }
   },
   "security": {
-    "users": "request.auth != null && request.auth.uid == resource.data.uid",
-    "settings": "request.auth != null && request.auth.uid == resource.data.userId",
-    "plannings": "request.auth != null && request.auth.uid == resource.data.userId",
-    "lessons": "request.auth != null && request.auth.uid == resource.data.userId",
-    "stories": "request.auth != null && request.auth.uid == resource.data.userId",
-    "songs": "request.auth != null && request.auth.uid == resource.data.userId",
-    "games": "request.auth != null && request.auth.uid == resource.data.userId",
-    "materials": "request.auth != null"
+    "users": "request.auth != null && request.auth.token.email_verified == true && request.auth.uid == resource.data.uid",
+    "settings": "request.auth != null && request.auth.token.email_verified == true && request.auth.uid == resource.data.userId",
+    "plannings": "request.auth != null && request.auth.token.email_verified == true && request.auth.uid == resource.data.userId",
+    "lessons": "request.auth != null && request.auth.token.email_verified == true && request.auth.uid == resource.data.userId",
+    "stories": "request.auth != null && request.auth.token.email_verified == true && request.auth.uid == resource.data.userId",
+    "songs": "request.auth != null && request.auth.token.email_verified == true && request.auth.uid == resource.data.userId",
+    "games": "request.auth != null && request.auth.token.email_verified == true && request.auth.uid == resource.data.userId",
+    "bibleLessons": "request.auth != null && request.auth.token.email_verified == true && request.auth.uid == resource.data.userId",
+    "materials": "request.auth != null && request.auth.token.email_verified == true && request.auth.uid == resource.data.userId",
+    "bncc": "leitura pública; escrita só pelo admin via console/seed (nenhum cliente escreve)"
   }
 }

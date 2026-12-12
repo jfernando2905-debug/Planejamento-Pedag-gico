@@ -212,8 +212,17 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div
                 key={mod.id}
                 id={`dash-module-card-${mod.id}`}
+                role="button"
+                tabIndex={0}
+                aria-label={mod.title}
                 onClick={mod.action}
-                className="group relative bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 hover:shadow-xl hover:-translate-y-1 transition-all cursor-pointer overflow-hidden"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    mod.action();
+                  }
+                }}
+                className="group relative bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 hover:shadow-xl hover:-translate-y-1 transition-all cursor-pointer overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 <div className="flex items-start justify-between mb-3">
                   <div className={`w-12 h-12 rounded-2xl bg-gradient-to-tr ${mod.color} text-white flex items-center justify-center shadow-md group-hover:scale-110 transition-transform`}>
@@ -268,11 +277,21 @@ export const Dashboard: React.FC<DashboardProps> = ({
               <div
                 key={p.id}
                 id={`dash-recent-planning-${p.id}`}
+                role="button"
+                tabIndex={0}
+                aria-label={`Editar planejamento ${p.className} ${p.week}`}
                 onClick={() => {
                   onSelectPlanning(p);
                   setActiveTab('novo-planejamento');
                 }}
-                className="p-4 rounded-xl border border-slate-100 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-800 bg-slate-50/50 dark:bg-slate-800/40 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition-all cursor-pointer flex flex-wrap items-center justify-between gap-3"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectPlanning(p);
+                    setActiveTab('novo-planejamento');
+                  }
+                }}
+                className="p-4 rounded-xl border border-slate-100 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-800 bg-slate-50/50 dark:bg-slate-800/40 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition-all cursor-pointer flex flex-wrap items-center justify-between gap-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 <div>
                   <div className="flex items-center gap-2 mb-1">

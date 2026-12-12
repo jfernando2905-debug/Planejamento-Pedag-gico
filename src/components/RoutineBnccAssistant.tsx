@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Sparkles, Plus, Check, Trash2, Search, HelpCircle, BookOpen, AlertCircle, RefreshCw, Layers } from 'lucide-react';
 import { BNCCItem, RoutineItem } from '../types';
+import { auth } from '../lib/firebase';
 import { 
   BNCC_DATA, 
   suggestBnccForRoutine, 
@@ -57,9 +58,10 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
   const handleFetchAiSuggestions = async () => {
     setIsLoadingAi(true);
     try {
+      const token = await auth.currentUser?.getIdToken();
       const res = await fetch('/api/ai/suggest-bncc', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
           title: routineItem.title,
           description: routineItem.description,

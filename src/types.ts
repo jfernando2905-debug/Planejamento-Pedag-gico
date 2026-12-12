@@ -118,6 +118,8 @@ export interface SavedLesson {
   notes?: string;
   images?: string[];
   isFavorite?: boolean;
+  /** Item de exemplo semeado na primeira entrada; não conta como conteúdo real. */
+  isSample?: boolean;
   createdAt: string;
 }
 
@@ -131,6 +133,8 @@ export interface Story {
   ageRange: string; // e.g., "3 a 5 anos"
   imageUrl?: string;
   isFavorite?: boolean;
+  /** Item de exemplo semeado na primeira entrada; não conta como conteúdo real. */
+  isSample?: boolean;
   createdAt: string;
 }
 
@@ -143,6 +147,8 @@ export interface Song {
   objective: string;
   notes?: string;
   isFavorite?: boolean;
+  /** Item de exemplo semeado na primeira entrada; não conta como conteúdo real. */
+  isSample?: boolean;
   createdAt: string;
 }
 
@@ -157,6 +163,8 @@ export interface Game {
   ageRange: string;
   imageUrl?: string;
   isFavorite?: boolean;
+  /** Item de exemplo semeado na primeira entrada; não conta como conteúdo real. */
+  isSample?: boolean;
   createdAt: string;
 }
 
@@ -179,5 +187,7 @@ export interface BibleLesson {
   development: string;
   imageUrl?: string;
   isFavorite?: boolean;
+  /** Item de exemplo semeado na primeira entrada; não conta como conteúdo real. */
+  isSample?: boolean;
   createdAt: string;
 }

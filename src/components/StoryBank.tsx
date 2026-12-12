@@ -57,7 +57,7 @@ export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory,
     if (!title.trim()) return;
 
     onSaveStory({
-      id: editingStory ? editingStory.id : `story-${Date.now()}`,
+      id: editingStory ? editingStory.id : `story-${crypto.randomUUID()}`,
       userId: editingStory ? editingStory.userId : (auth.currentUser?.uid || ''),
       title,
       author,
@@ -114,7 +114,7 @@ export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory,
                 </div>
               )}
               <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">{s.ageRange}</span>
-              <h3 className="font-bold text-base text-slate-900 dark:text-white mt-1">{s.title}</h3>
+              <h3 className="font-bold text-base text-slate-900 dark:text-white mt-1">{s.title}{s.isSample && <span className="ml-2 align-middle text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}</h3>
               <p className="text-xs text-slate-500 font-medium">{s.author}</p>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-2 line-clamp-3">{s.description}</p>
             </div>

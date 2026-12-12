@@ -3,11 +3,39 @@ import { WeeklyPlanning, SchoolSettings } from '../types';
 import { formatIsoToBrDate } from './dateUtils';
 import { parseHtmlToBlocks, parseColorToRgb } from './richTextExportUtils';
 
+export interface ExportResult {
+  /** Quantidade de imagens que não puderam ser incluídas (erro/CORS/canvas). */
+  failedImages: number;
+  /** Nome do arquivo gerado (já sanitizado). */
+  fileName: string;
+}
+
 interface ImageDetails {
   dataUrl: string;
   width: number;
   height: number;
   format: 'JPEG' | 'PNG';
+}
+
+/**
+ * Remove caracteres inválidos em nomes de arquivo no Windows/macOS/Android
+ * (/, \, :, *, ?, ", <, >, | e controles) e normaliza espaços.
+ */
+export function sanitizeFileName(name: string): string {
+  const cleaned = name
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, '')
+    .replace(/\s+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^[_.]+|[_.]+$/g, '');
+  return cleaned || 'Planejamento';
+}
+
+/** "27/07" -> "27/07/2026" (acrescenta o ano do planejamento quando a data não o traz). */
+function formatDayDate(dateStr: string, year?: string): string {
+  if (!dateStr) return '';
+  const trimmed = dateStr.trim();
+  if (/^\d{1,2}\/\d{1,2}$/.test(trimmed) && year) return `${trimmed}/${year}`;
+  return trimmed;
 }
 
 async function loadImageDetails(src: string): Promise<ImageDetails | null> {
@@ -45,7 +73,7 @@ async function loadImageDetails(src: string): Promise<ImageDetails | null> {
   });
 }
 
-export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: SchoolSettings) {
+export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: SchoolSettings): Promise<ExportResult> {
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -57,6 +85,7 @@ export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: S
   const margin = 15;
   const contentWidth = pageWidth - margin * 2;
   let y = margin;
+  let failedImages = 0;
 
   const schoolName = settings?.schoolName || 'ESCOLA DE EDUCAÇÃO INFANTIL';
   const teacherName = planning.teacher || settings?.teacherName || 'Professor(a)';
@@ -64,54 +93,105 @@ export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: S
 
   // Pre-load logo if present
   const logoDetails = settings?.logoUrl ? await loadImageDetails(settings.logoUrl) : null;
+  if (settings?.logoUrl && !logoDetails) {
+    failedImages++;
+  }
+
+  /** Quebra o texto na largura dada (máx. `maxLines` linhas; excedente é cortado com "…"). */
+  const wrapLines = (text: string, maxWidth: number, fontSize: number, fontStyle: 'normal' | 'bold' = 'normal', maxLines = 2): string[] => {
+    doc.setFont('helvetica', fontStyle);
+    doc.setFontSize(fontSize);
+    let lines = doc.splitTextToSize(text, maxWidth);
+    if (lines.length > maxLines) {
+      lines = lines.slice(0, maxLines);
+      const last = lines[maxLines - 1];
+      let trimmed = last;
+      while (trimmed.length > 1 && doc.getTextWidth(`${trimmed}…`) > maxWidth) {
+        trimmed = trimmed.slice(0, -1);
+      }
+      lines[maxLines - 1] = `${trimmed}…`;
+    }
+    return lines;
+  };
 
   const addHeader = () => {
-    // Top border box / Header styling
-    doc.setDrawColor(200, 210, 225);
-    doc.setFillColor(248, 250, 252);
-    doc.rect(margin, margin, contentWidth, 24, 'FD');
-
+    // Logo: calcula posição/tamanho antes de medir o texto (o texto começa após o logo)
     let textXOffset = margin + 5;
-
-    // Draw school logo if available
+    let logoBox: { x: number; y: number; w: number; h: number } | null = null;
     if (logoDetails) {
       const maxLogoDim = 18; // 18mm max
       const scale = Math.min(maxLogoDim / logoDetails.width, maxLogoDim / logoDetails.height, 1);
       const logoW = logoDetails.width * scale;
       const logoH = logoDetails.height * scale;
       const logoX = margin + 3;
-      const logoY = margin + (24 - logoH) / 2;
+      logoBox = { x: logoX, y: margin, w: logoW, h: logoH };
+      textXOffset = logoX + logoW + 4;
+    }
 
+    // ~50mm reservados à direita para cidade/professor (alinhados à direita)
+    const textAvailW = Math.max(40, pageWidth - margin - 5 - textXOffset - 50);
+
+    const schoolLines = wrapLines(schoolName.toUpperCase(), textAvailW, 12, 'bold');
+    const classLines = wrapLines(
+      `${planning.className} – ${planning.year} | Turno: ${planning.period || settings?.defaultPeriod || 'Vespertino'}`,
+      textAvailW, 10.5, 'bold'
+    );
+    const planLines = wrapLines(
+      `Planejamento: ${planning.week} (${formatIsoToBrDate(planning.startDate || '')} a ${formatIsoToBrDate(planning.endDate || '')})`,
+      textAvailW, 9.5
+    );
+
+    const lineStep = 5;
+    const boxH = Math.max(24, 6 + (schoolLines.length + classLines.length + planLines.length) * lineStep + 4);
+
+    // Top border box / Header styling
+    doc.setDrawColor(200, 210, 225);
+    doc.setFillColor(248, 250, 252);
+    doc.rect(margin, margin, contentWidth, boxH, 'FD');
+
+    // Draw school logo if available
+    if (logoBox && logoDetails) {
+      const logoY = margin + (boxH - logoBox.h) / 2;
       try {
-        doc.addImage(logoDetails.dataUrl, logoDetails.format, logoX, logoY, logoW, logoH);
-        textXOffset = logoX + logoW + 4;
+        doc.addImage(logoDetails.dataUrl, logoDetails.format, logoBox.x, logoY, logoBox.w, logoBox.h);
       } catch (e) {
         console.warn('Erro ao renderizar logo no PDF:', e);
+        failedImages++;
       }
     }
 
-    // Header Text
+    // Header Text (com quebra de linha e altura dinâmica — nada estoura a caixa)
+    let textY = margin + 7;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(12);
     doc.setTextColor(30, 58, 138); // Dark Navy Blue
-    doc.text(schoolName.toUpperCase(), textXOffset, margin + 7);
+    for (const line of schoolLines) {
+      doc.text(line, textXOffset, textY);
+      textY += lineStep;
+    }
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10.5);
     doc.setTextColor(15, 23, 42);
-    doc.text(`${planning.className} – ${planning.year} | Turno: ${planning.period || settings?.defaultPeriod || 'Vespertino'}`, textXOffset, margin + 13);
+    for (const line of classLines) {
+      doc.text(line, textXOffset, textY);
+      textY += lineStep;
+    }
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(9.5);
     doc.setTextColor(71, 85, 105);
-    doc.text(`Planejamento: ${planning.week} (${formatIsoToBrDate(planning.startDate || '')} a ${formatIsoToBrDate(planning.endDate || '')})`, textXOffset, margin + 19);
+    for (const line of planLines) {
+      doc.text(line, textXOffset, textY);
+      textY += lineStep;
+    }
 
     if (cityState) {
       doc.text(cityState, pageWidth - margin - 5, margin + 7, { align: 'right' });
     }
     doc.text(`Profe: ${teacherName}`, pageWidth - margin - 5, margin + 13, { align: 'right' });
 
-    y = margin + 30;
+    y = margin + boxH + 6;
   };
 
   const addPageIfNeeded = (neededHeight: number) => {
@@ -123,6 +203,27 @@ export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: S
   };
 
   addHeader();
+
+  /** Desenha um texto (possivelmente com várias linhas) como link clicável. */
+  const drawLinkText = (displayText: string, x: number, maxWidth: number, fontSize: number, url: string) => {
+    const href = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(fontSize);
+    doc.setTextColor(37, 99, 235);
+    const lines = doc.splitTextToSize(displayText, maxWidth);
+    const lineH = fontSize * 0.5;
+    for (const line of lines) {
+      addPageIfNeeded(lineH + 2);
+      doc.text(line, x, y);
+      const lineW = doc.getTextWidth(line);
+      doc.setDrawColor(37, 99, 235);
+      doc.setLineWidth(0.2);
+      doc.line(x, y + 0.5, x + lineW, y + 0.5);
+      doc.link(x, y - fontSize * 0.35, lineW, fontSize * 0.5, { url: href });
+      y += lineH;
+    }
+    doc.setTextColor(51, 65, 85);
+  };
 
   // Helper to render rich text blocks with full formatting into PDF
   const renderRichText = (
@@ -162,6 +263,7 @@ export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: S
         color: [number, number, number];
         highlight: [number, number, number] | null;
         fontSize: number;
+        link?: string;
       }
 
       const tokens: StyledToken[] = [];
@@ -194,6 +296,7 @@ export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: S
               color,
               highlight,
               fontSize,
+              link: run.link,
             });
           }
 
@@ -217,6 +320,7 @@ export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: S
               color,
               highlight,
               fontSize,
+              link: run.link,
             });
           }
         }
@@ -308,6 +412,10 @@ export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: S
             doc.line(curX, y - (token.fontSize * 0.15), curX + token.width, y - (token.fontSize * 0.15));
           }
 
+          if (token.link && token.text) {
+            doc.link(curX, y - (token.fontSize * 0.35), token.width, token.fontSize * 0.5, { url: token.link });
+          }
+
           curX += token.width;
         }
 
@@ -318,29 +426,47 @@ export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: S
     }
   };
 
-  // General Summary Box if exists
+  // General Summary Box if exists (altura dinâmica conforme o tamanho dos textos)
   if (planning.generalTheme || planning.project || planning.bookWorked) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    const summaryLines: string[] = [];
+    if (planning.generalTheme) {
+      summaryLines.push(...doc.splitTextToSize(`TEMA GERAL: ${planning.generalTheme}`, contentWidth - 8));
+    }
+    if (planning.project) {
+      summaryLines.push(...doc.splitTextToSize(`PROJETO: ${planning.project}`, contentWidth - 8));
+    }
+    if (planning.bookWorked) {
+      summaryLines.push(...doc.splitTextToSize(`LIVRO TRABALHADO: ${planning.bookWorked}`, contentWidth - 8));
+    }
+
+    const boxH = 4 + summaryLines.length * 5 + 4;
+    addPageIfNeeded(boxH + 4);
+
     doc.setFillColor(241, 245, 249);
     doc.setDrawColor(226, 232, 240);
-    doc.roundedRect(margin, y, contentWidth, 20, 2, 2, 'FD');
+    doc.roundedRect(margin, y, contentWidth, boxH, 2, 2, 'FD');
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9);
     doc.setTextColor(30, 58, 138);
+    summaryLines.forEach((line, i) => {
+      doc.text(line, margin + 4, y + 5 + i * 5);
+    });
+    y += boxH + 5;
+  }
 
-    let infoY = y + 5;
-    if (planning.generalTheme) {
-      doc.text(`TEMA GERAL: ${planning.generalTheme}`, margin + 4, infoY);
-      infoY += 5;
-    }
-    if (planning.project) {
-      doc.text(`PROJETO: ${planning.project}`, margin + 4, infoY);
-      infoY += 5;
-    }
-    if (planning.bookWorked) {
-      doc.text(`LIVRO TRABALHADO: ${planning.bookWorked}`, margin + 4, infoY);
-    }
-    y += 25;
+  // General Notes (observações gerais da semana)
+  if (planning.generalNotes && planning.generalNotes.trim()) {
+    addPageIfNeeded(14);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10);
+    doc.setTextColor(30, 58, 138);
+    doc.text('Observações Gerais:', margin + 4, y);
+    y += 5;
+    renderRichText(planning.generalNotes, margin + 6, contentWidth - 8, 9, [51, 65, 85]);
+    y += 3;
   }
 
   const daysList = [
@@ -354,61 +480,73 @@ export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: S
   for (const day of daysList) {
     if (!day) continue;
 
-    addPageIfNeeded(18);
-
-    // Day Section Header
-    doc.setFillColor(37, 99, 235); // Blue 600
-    doc.rect(margin, y, contentWidth, 8, 'F');
-
+    // Day Section Header (altura dinâmica, com ano na data)
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
+    const dayTitle = `${day.dayName.toUpperCase()} ${day.dateStr ? `- ${formatDayDate(day.dateStr, planning.year)}` : ''} ${day.subHeader ? `(${day.subHeader})` : ''}`;
+    const dayTitleLines = doc.splitTextToSize(dayTitle, contentWidth - 8);
+    const dayBarH = Math.max(8, dayTitleLines.length * 5 + 3.5);
+    addPageIfNeeded(dayBarH + 4);
+
+    doc.setFillColor(37, 99, 235); // Blue 600
+    doc.rect(margin, y, contentWidth, dayBarH, 'F');
+
     doc.setTextColor(255, 255, 255);
-    const dayTitle = `${day.dayName.toUpperCase()} ${day.dateStr ? `- ${day.dateStr}` : ''} ${day.subHeader ? `(${day.subHeader})` : ''}`;
-    doc.text(dayTitle, margin + 4, y + 5.5);
-    y += 12;
+    dayTitleLines.forEach((line, i) => {
+      doc.text(line, margin + 4, y + 5.5 + i * 5);
+    });
+    y += dayBarH + 4;
 
     // Routine Items
     if (day.routine && day.routine.length > 0) {
       for (const r of day.routine) {
-        addPageIfNeeded(10);
-
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(10);
         doc.setTextColor(15, 23, 42);
-        doc.text(`• ${r.title} (${r.time})`, margin + 4, y);
-        y += 5;
+        const routineTitleLines = doc.splitTextToSize(`• ${r.title} (${r.time})`, contentWidth - 8);
+        addPageIfNeeded(routineTitleLines.length * 5 + 2);
+        routineTitleLines.forEach((line) => {
+          doc.text(line, margin + 4, y);
+          y += 5;
+        });
 
         if (r.description) {
           renderRichText(r.description, margin + 6, contentWidth - 8, 9, [51, 65, 85]);
         }
 
         if (r.bnccCodes && r.bnccCodes.length > 0) {
-          addPageIfNeeded(6);
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(8);
           doc.setTextColor(3, 105, 161);
-          doc.text(`BNCC: ${r.bnccCodes.join(', ')}`, margin + 6, y);
-          y += 4.5;
+          const bnccLines = doc.splitTextToSize(`BNCC: ${r.bnccCodes.join(', ')}`, contentWidth - 10);
+          addPageIfNeeded(bnccLines.length * 4.5 + 2);
+          bnccLines.forEach((line) => {
+            doc.text(line, margin + 6, y);
+            y += 4.5;
+          });
         }
 
         // Routine Images
         if (r.images && r.images.length > 0) {
           for (const imgSrc of r.images) {
             const imgDetails = await loadImageDetails(imgSrc);
-            if (imgDetails) {
-              const maxW = 100; // 100mm
-              const maxH = 65;  // 65mm
-              const scale = Math.min(maxW / imgDetails.width, maxH / imgDetails.height, 1);
-              const finalW = imgDetails.width * scale;
-              const finalH = imgDetails.height * scale;
+            if (!imgDetails) {
+              failedImages++;
+              continue;
+            }
+            const maxW = 100; // 100mm
+            const maxH = 65;  // 65mm
+            const scale = Math.min(maxW / imgDetails.width, maxH / imgDetails.height, 1);
+            const finalW = imgDetails.width * scale;
+            const finalH = imgDetails.height * scale;
 
-              addPageIfNeeded(finalH + 6);
-              try {
-                doc.addImage(imgDetails.dataUrl, imgDetails.format, margin + 8, y, finalW, finalH);
-                y += finalH + 4;
-              } catch (e) {
-                console.warn('Erro ao inserir imagem da rotina no PDF:', e);
-              }
+            addPageIfNeeded(finalH + 6);
+            try {
+              doc.addImage(imgDetails.dataUrl, imgDetails.format, margin + 8, y, finalW, finalH);
+              y += finalH + 4;
+            } catch (e) {
+              console.warn('Erro ao inserir imagem da rotina no PDF:', e);
+              failedImages++;
             }
           }
         }
@@ -420,19 +558,23 @@ export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: S
     // Lesson Items
     if (day.lessons && day.lessons.length > 0) {
       for (const l of day.lessons) {
-        addPageIfNeeded(25);
-
-        // Lesson Title Bar
-        doc.setFillColor(239, 246, 255); // Blue 50
-        doc.setDrawColor(191, 219, 254);
-        doc.rect(margin, y, contentWidth, 7, 'FD');
-
+        // Lesson Title Bar (altura dinâmica)
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(10);
         doc.setTextColor(29, 78, 216);
         const subjectText = `${l.subject}: ${l.time}${l.theme ? ` – ${l.theme}` : ''}`;
-        doc.text(subjectText, margin + 4, y + 5);
-        y += 10;
+        const subjectLines = doc.splitTextToSize(subjectText, contentWidth - 8);
+        const titleBarH = Math.max(7, subjectLines.length * 5 + 3);
+        addPageIfNeeded(titleBarH + 4);
+
+        doc.setFillColor(239, 246, 255); // Blue 50
+        doc.setDrawColor(191, 219, 254);
+        doc.rect(margin, y, contentWidth, titleBarH, 'FD');
+
+        subjectLines.forEach((line, i) => {
+          doc.text(line, margin + 4, y + 5 + i * 5);
+        });
+        y += titleBarH + 3;
 
         // Objectives & BNCC
         if (l.bnccCodes && l.bnccCodes.length > 0) {
@@ -447,7 +589,7 @@ export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: S
           doc.setFontSize(8.5);
           doc.setTextColor(71, 85, 105);
           l.bnccCodes.forEach((code) => {
-            doc.text(`• Code BNCC: ${code}`, margin + 8, y);
+            doc.text(`• Código BNCC: ${code}`, margin + 8, y);
             y += 4;
           });
         }
@@ -479,32 +621,90 @@ export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: S
 
         // Materials
         if (l.materials && l.materials.length > 0) {
-          addPageIfNeeded(8);
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(8.5);
           doc.setTextColor(71, 85, 105);
-          doc.text(`Materiais: ${l.materials.join(', ')}`, margin + 4, y);
+          const materialsLines = doc.splitTextToSize(`Materiais: ${l.materials.join(', ')}`, contentWidth - 8);
+          addPageIfNeeded(materialsLines.length * 5 + 2);
+          materialsLines.forEach((line) => {
+            doc.text(line, margin + 4, y);
+            y += 5;
+          });
+        }
+
+        // Estimated Time
+        if (l.estimatedTime) {
+          addPageIfNeeded(6);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(8.5);
+          doc.setTextColor(71, 85, 105);
+          doc.text(`Tempo estimado: ${l.estimatedTime}`, margin + 4, y);
           y += 5;
+        }
+
+        // Notes (observações da aula)
+        if (l.notes && l.notes.trim()) {
+          addPageIfNeeded(10);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(9);
+          doc.setTextColor(15, 23, 42);
+          doc.text('Observações:', margin + 4, y);
+          y += 4.5;
+
+          renderRichText(l.notes, margin + 8, contentWidth - 10, 8.5, [51, 65, 85]);
+          y += 2;
+        }
+
+        // Attachments (links clicáveis)
+        if (l.attachments && l.attachments.length > 0) {
+          addPageIfNeeded(10);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(9);
+          doc.setTextColor(15, 23, 42);
+          doc.text('Anexos:', margin + 4, y);
+          y += 4.5;
+
+          for (const att of l.attachments) {
+            const url = (att || '').trim();
+            if (!url) continue;
+            if (/^(https?:\/\/|www\.)/i.test(url)) {
+              drawLinkText(`• ${url}`, margin + 8, contentWidth - 10, 8.5, url);
+            } else {
+              doc.setFont('helvetica', 'normal');
+              doc.setFontSize(8.5);
+              doc.setTextColor(51, 65, 85);
+              const attLines = doc.splitTextToSize(`• ${url}`, contentWidth - 10);
+              addPageIfNeeded(attLines.length * 4.5 + 2);
+              attLines.forEach((line) => {
+                doc.text(line, margin + 8, y);
+                y += 4.5;
+              });
+            }
+          }
+          y += 2;
         }
 
         // Lesson Images
         if (l.images && l.images.length > 0) {
           for (const imgSrc of l.images) {
             const imgDetails = await loadImageDetails(imgSrc);
-            if (imgDetails) {
-              const maxW = 120; // 120mm
-              const maxH = 75;  // 75mm
-              const scale = Math.min(maxW / imgDetails.width, maxH / imgDetails.height, 1);
-              const finalW = imgDetails.width * scale;
-              const finalH = imgDetails.height * scale;
+            if (!imgDetails) {
+              failedImages++;
+              continue;
+            }
+            const maxW = 120; // 120mm
+            const maxH = 75;  // 75mm
+            const scale = Math.min(maxW / imgDetails.width, maxH / imgDetails.height, 1);
+            const finalW = imgDetails.width * scale;
+            const finalH = imgDetails.height * scale;
 
-              addPageIfNeeded(finalH + 6);
-              try {
-                doc.addImage(imgDetails.dataUrl, imgDetails.format, margin + 8, y, finalW, finalH);
-                y += finalH + 4;
-              } catch (e) {
-                console.warn('Erro ao inserir imagem da aula no PDF:', e);
-              }
+            addPageIfNeeded(finalH + 6);
+            try {
+              doc.addImage(imgDetails.dataUrl, imgDetails.format, margin + 8, y, finalW, finalH);
+              y += finalH + 4;
+            } catch (e) {
+              console.warn('Erro ao inserir imagem da aula no PDF:', e);
+              failedImages++;
             }
           }
         }
@@ -531,6 +731,7 @@ export async function generatePlanningPDF(planning: WeeklyPlanning, settings?: S
     );
   }
 
-  const fileName = `Planejamento_${planning.className}_${planning.week}.pdf`.replace(/\s+/g, '_');
+  const fileName = sanitizeFileName(`Planejamento_${planning.className}_${planning.week}.pdf`);
   doc.save(fileName);
+  return { failedImages, fileName };
 }

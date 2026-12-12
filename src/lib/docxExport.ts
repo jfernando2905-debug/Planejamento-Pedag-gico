@@ -20,6 +20,15 @@ import {
 import { WeeklyPlanning, SchoolSettings } from '../types';
 import { formatIsoToBrDate } from './dateUtils';
 import { parseHtmlToBlocks, parseColorToHex } from './richTextExportUtils';
+import { sanitizeFileName, type ExportResult } from './pdfExport';
+
+/** "27/07" -> "27/07/2026" (acrescenta o ano do planejamento quando a data não o traz). */
+function formatDayDate(dateStr: string, year?: string): string {
+  if (!dateStr) return '';
+  const trimmed = dateStr.trim();
+  if (/^\d{1,2}\/\d{1,2}$/.test(trimmed) && year) return `${trimmed}/${year}`;
+  return trimmed;
+}
 
 interface ImageBufferInfo {
   buffer: ArrayBuffer;
@@ -92,10 +101,19 @@ function convertHtmlToDocxParagraphs(
       if (!run.text) continue;
 
       const hexColor = parseColorToHex(run.color, defaultColor);
+      // O editor grava o tamanho em px (ex.: 12px); o DOCX usa half-points
+      // (pt * 2), e 1pt = 1.333px — logo half-points = px * 1.5. Títulos
+      // (H1/H2/H3) já chegam do parser em pt, então mantêm o fator 2.
       let runSize = defaultSize;
       if (run.fontSize) {
-        runSize = Math.round(run.fontSize * 2);
+        runSize = block.type === 'heading'
+          ? Math.round(run.fontSize * 2)
+          : Math.round(run.fontSize * 1.5);
       }
+
+      // Preserva a cor exata do marca-texto escolhido (sombreamento do run)
+      // em vez de forçar amarelo: o highlight do Word só aceita 16 cores.
+      const highlightHex = run.highlight ? parseColorToHex(run.highlight) : null;
 
       const textRun = new TextRun({
         text: run.text,
@@ -104,7 +122,7 @@ function convertHtmlToDocxParagraphs(
         underline: run.underline ? { type: UnderlineType.SINGLE } : undefined,
         strike: !!run.strike,
         color: hexColor,
-        highlight: run.highlight ? 'yellow' : undefined,
+        shading: highlightHex ? { type: ShadingType.CLEAR, fill: highlightHex } : undefined,
         size: runSize,
         font: 'Calibri',
       });
@@ -193,10 +211,11 @@ function convertHtmlToDocxParagraphs(
   return paragraphs;
 }
 
-export async function generatePlanningDOCX(planning: WeeklyPlanning, settings?: SchoolSettings) {
+export async function generatePlanningDOCX(planning: WeeklyPlanning, settings?: SchoolSettings): Promise<ExportResult> {
   const schoolName = settings?.schoolName || 'ESCOLA DE EDUCAÇÃO INFANTIL';
   const teacherName = planning.teacher || settings?.teacherName || 'Professor(a)';
   const cityState = settings?.city && settings?.state ? `${settings.city} - ${settings.state}` : '';
+  let failedImages = 0;
 
   const docChildren: any[] = [];
   const borderNone = { style: BorderStyle.NONE, size: 0, color: 'auto' };
@@ -205,7 +224,9 @@ export async function generatePlanningDOCX(planning: WeeklyPlanning, settings?: 
   let logoImageRun: ImageRun | null = null;
   if (settings?.logoUrl) {
     const logoInfo = await getImageArrayBufferAndSize(settings.logoUrl);
-    if (logoInfo) {
+    if (!logoInfo) {
+      failedImages++;
+    } else {
       const maxW = 90;
       const maxH = 65;
       const scale = Math.min(maxW / logoInfo.width, maxH / logoInfo.height, 1);
@@ -426,6 +447,32 @@ export async function generatePlanningDOCX(planning: WeeklyPlanning, settings?: 
     docChildren.push(new Paragraph({ spacing: { before: 60, after: 60 }, text: '' }));
   }
 
+  // 2b. GENERAL NOTES (observações gerais da semana)
+  if (planning.generalNotes && planning.generalNotes.trim()) {
+    docChildren.push(
+      new Paragraph({
+        spacing: { before: 60, after: 20 },
+        children: [
+          new TextRun({
+            text: 'Observações Gerais:',
+            bold: true,
+            size: 20, // 10pt
+            color: '1E3A8A',
+            font: 'Calibri',
+          }),
+        ],
+      })
+    );
+
+    const notesParagraphs = convertHtmlToDocxParagraphs(planning.generalNotes, {
+      defaultSize: 18,
+      defaultColor: '334155',
+      indent: 240,
+    });
+    docChildren.push(...notesParagraphs);
+    docChildren.push(new Paragraph({ spacing: { before: 40, after: 40 }, text: '' }));
+  }
+
   // 3. DAYS SECTIONS
   const daysList = [
     planning.days.segunda,
@@ -438,7 +485,7 @@ export async function generatePlanningDOCX(planning: WeeklyPlanning, settings?: 
   for (const day of daysList) {
     if (!day) continue;
 
-    const dayTitleStr = `${day.dayName.toUpperCase()} ${day.dateStr ? `- ${day.dateStr}` : ''} ${
+    const dayTitleStr = `${day.dayName.toUpperCase()} ${day.dateStr ? `- ${formatDayDate(day.dateStr, planning.year)}` : ''} ${
       day.subHeader ? `(${day.subHeader})` : ''
     }`;
 
@@ -538,27 +585,29 @@ export async function generatePlanningDOCX(planning: WeeklyPlanning, settings?: 
         if (r.images && r.images.length > 0) {
           for (const imgSrc of r.images) {
             const imgInfo = await getImageArrayBufferAndSize(imgSrc);
-            if (imgInfo) {
-              const maxW = 380;
-              const maxH = 240;
-              const scale = Math.min(maxW / imgInfo.width, maxH / imgInfo.height, 1);
-              const width = Math.round(imgInfo.width * scale);
-              const height = Math.round(imgInfo.height * scale);
-
-              docChildren.push(
-                new Paragraph({
-                  indent: { left: 240 },
-                  spacing: { before: 60, after: 60 },
-                  children: [
-                    new ImageRun({
-                      data: imgInfo.buffer,
-                      transformation: { width, height },
-                      type: imgInfo.type,
-                    }),
-                  ],
-                })
-              );
+            if (!imgInfo) {
+              failedImages++;
+              continue;
             }
+            const maxW = 380;
+            const maxH = 240;
+            const scale = Math.min(maxW / imgInfo.width, maxH / imgInfo.height, 1);
+            const width = Math.round(imgInfo.width * scale);
+            const height = Math.round(imgInfo.height * scale);
+
+            docChildren.push(
+              new Paragraph({
+                indent: { left: 240 },
+                spacing: { before: 60, after: 60 },
+                children: [
+                  new ImageRun({
+                    data: imgInfo.buffer,
+                    transformation: { width, height },
+                    type: imgInfo.type,
+                  }),
+                ],
+              })
+            );
           }
         }
 
@@ -643,7 +692,7 @@ export async function generatePlanningDOCX(planning: WeeklyPlanning, settings?: 
                 spacing: { before: 20, after: 20 },
                 children: [
                   new TextRun({
-                    text: `Code BNCC: ${code}`,
+                    text: `Código BNCC: ${code}`,
                     size: 17,
                     color: '475569',
                     font: 'Calibri',
@@ -728,31 +777,145 @@ export async function generatePlanningDOCX(planning: WeeklyPlanning, settings?: 
           );
         }
 
-        // Lesson Images
-        if (l.images && l.images.length > 0) {
-          for (const imgSrc of l.images) {
-            const imgInfo = await getImageArrayBufferAndSize(imgSrc);
-            if (imgInfo) {
-              const maxW = 420;
-              const maxH = 280;
-              const scale = Math.min(maxW / imgInfo.width, maxH / imgInfo.height, 1);
-              const width = Math.round(imgInfo.width * scale);
-              const height = Math.round(imgInfo.height * scale);
+        // Estimated Time
+        if (l.estimatedTime) {
+          docChildren.push(
+            new Paragraph({
+              spacing: { before: 60, after: 30 },
+              children: [
+                new TextRun({
+                  text: 'Tempo estimado: ',
+                  bold: true,
+                  size: 17,
+                  color: '475569',
+                  font: 'Calibri',
+                }),
+                new TextRun({
+                  text: l.estimatedTime,
+                  size: 17,
+                  color: '334155',
+                  font: 'Calibri',
+                }),
+              ],
+            })
+          );
+        }
 
+        // Notes (observações da aula)
+        if (l.notes && l.notes.trim()) {
+          docChildren.push(
+            new Paragraph({
+              spacing: { before: 60, after: 20 },
+              children: [
+                new TextRun({
+                  text: 'Observações:',
+                  bold: true,
+                  size: 18,
+                  color: '0F172A',
+                  font: 'Calibri',
+                }),
+              ],
+            })
+          );
+
+          const notesParagraphs = convertHtmlToDocxParagraphs(l.notes, {
+            defaultSize: 17,
+            defaultColor: '334155',
+            indent: 240,
+          });
+          docChildren.push(...notesParagraphs);
+        }
+
+        // Attachments (links clicáveis)
+        if (l.attachments && l.attachments.length > 0) {
+          docChildren.push(
+            new Paragraph({
+              spacing: { before: 60, after: 20 },
+              children: [
+                new TextRun({
+                  text: 'Anexos:',
+                  bold: true,
+                  size: 18,
+                  color: '0F172A',
+                  font: 'Calibri',
+                }),
+              ],
+            })
+          );
+
+          for (const att of l.attachments) {
+            const url = (att || '').trim();
+            if (!url) continue;
+            if (/^(https?:\/\/|www\.)/i.test(url)) {
+              const href = /^https?:\/\//i.test(url) ? url : `https://${url}`;
               docChildren.push(
                 new Paragraph({
+                  bullet: { level: 0 },
                   indent: { left: 240 },
-                  spacing: { before: 60, after: 60 },
+                  spacing: { before: 20, after: 20 },
                   children: [
-                    new ImageRun({
-                      data: imgInfo.buffer,
-                      transformation: { width, height },
-                      type: imgInfo.type,
+                    new ExternalHyperlink({
+                      children: [
+                        new TextRun({
+                          text: url,
+                          size: 17,
+                          color: '2563EB',
+                          underline: { type: UnderlineType.SINGLE },
+                          font: 'Calibri',
+                        }),
+                      ],
+                      link: href,
+                    }),
+                  ],
+                })
+              );
+            } else {
+              docChildren.push(
+                new Paragraph({
+                  bullet: { level: 0 },
+                  indent: { left: 240 },
+                  spacing: { before: 20, after: 20 },
+                  children: [
+                    new TextRun({
+                      text: url,
+                      size: 17,
+                      color: '334155',
+                      font: 'Calibri',
                     }),
                   ],
                 })
               );
             }
+          }
+        }
+
+        // Lesson Images
+        if (l.images && l.images.length > 0) {
+          for (const imgSrc of l.images) {
+            const imgInfo = await getImageArrayBufferAndSize(imgSrc);
+            if (!imgInfo) {
+              failedImages++;
+              continue;
+            }
+            const maxW = 420;
+            const maxH = 280;
+            const scale = Math.min(maxW / imgInfo.width, maxH / imgInfo.height, 1);
+            const width = Math.round(imgInfo.width * scale);
+            const height = Math.round(imgInfo.height * scale);
+
+            docChildren.push(
+              new Paragraph({
+                indent: { left: 240 },
+                spacing: { before: 60, after: 60 },
+                children: [
+                  new ImageRun({
+                    data: imgInfo.buffer,
+                    transformation: { width, height },
+                    type: imgInfo.type,
+                  }),
+                ],
+              })
+            );
           }
         }
 
@@ -827,9 +990,11 @@ export async function generatePlanningDOCX(planning: WeeklyPlanning, settings?: 
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `Planejamento_${planning.className}_${planning.week}.docx`.replace(/\s+/g, '_');
+  const fileName = sanitizeFileName(`Planejamento_${planning.className}_${planning.week}.docx`);
+  a.download = fileName;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+  return { failedImages, fileName };
 }

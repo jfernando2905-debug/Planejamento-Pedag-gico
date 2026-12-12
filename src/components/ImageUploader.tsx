@@ -90,15 +90,65 @@ interface CloudinaryUploadResponse {
   error?: { message?: string };
 }
 
-const uploadToCloudinary = async (blob: Blob): Promise<string> => {
+interface CloudinarySignature {
+  signature: string;
+  timestamp: number;
+  apiKey: string;
+  cloudName: string;
+  uploadPreset: string;
+  folder: string;
+}
+
+/**
+ * A6: asks the backend for a signed Cloudinary upload (POST
+ * /api/cloudinary-signature, authenticated with the Firebase ID token, one
+ * folder per user). Returns null when the endpoint is unavailable — the
+ * caller then falls back to the current unsigned preset flow and tells the
+ * user, instead of failing the upload outright.
+ */
+const fetchCloudinarySignature = async (): Promise<CloudinarySignature | null> => {
+  try {
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) return null;
+    const response = await fetch('/api/cloudinary-signature', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) return null;
+    const payload = await response.json().catch(() => ({})) as Partial<CloudinarySignature> & { success?: boolean };
+    if (!payload?.success || !payload.signature || !payload.timestamp || !payload.apiKey) return null;
+    return {
+      signature: payload.signature,
+      timestamp: payload.timestamp,
+      apiKey: payload.apiKey,
+      cloudName: payload.cloudName || CLOUDINARY_CLOUD_NAME,
+      uploadPreset: payload.uploadPreset || CLOUDINARY_UPLOAD_PRESET,
+      folder: payload.folder || '',
+    };
+  } catch {
+    return null;
+  }
+};
+
+const uploadToCloudinary = async (blob: Blob, signature: CloudinarySignature | null): Promise<string> => {
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), IMAGE_OPERATION_TIMEOUT_MS);
   const formData = new FormData();
   formData.append('file', blob, 'planejamento.jpg');
-  formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+  if (signature) {
+    // Signed upload: the server signature covers folder + timestamp + preset.
+    formData.append('api_key', signature.apiKey);
+    formData.append('timestamp', String(signature.timestamp));
+    formData.append('signature', signature.signature);
+    formData.append('upload_preset', signature.uploadPreset);
+    if (signature.folder) formData.append('folder', signature.folder);
+  } else {
+    formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+  }
 
+  const cloudName = signature?.cloudName || CLOUDINARY_CLOUD_NAME;
   try {
-    const response = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, {
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
       method: 'POST',
       body: formData,
       signal: controller.signal,
@@ -115,6 +165,16 @@ const uploadToCloudinary = async (blob: Blob): Promise<string> => {
     throw error;
   } finally {
     window.clearTimeout(timeoutId);
+  }
+};
+
+/** A pasted URL must be a well-formed http(s) URL; anything else would render as a broken image. */
+const isValidImageUrl = (value: string): boolean => {
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && url.hostname.length > 0;
+  } catch {
+    return false;
   }
 };
 
@@ -135,7 +195,11 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
   const [previewModalUrl, setPreviewModalUrl] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [noticeMessage, setNoticeMessage] = useState<string | null>(null);
   const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  // A6: one status per file, so a partial failure keeps what already went up
+  // and names exactly what still needs a retry.
+  const [fileStates, setFileStates] = useState<Array<{ name: string; status: 'uploading' | 'done' | 'error'; detail?: string }>>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Normalize current items list
@@ -143,6 +207,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
 
   const handleFiles = async (files: FileList | File[]) => {
     setErrorMessage(null);
+    setNoticeMessage(null);
     setIsUploading(true);
 
     const validFiles: File[] = [];
@@ -162,30 +227,65 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
 
     if (validFiles.length === 0) {
       setIsUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
 
     try {
       const userId = auth.currentUser?.uid;
       if (!userId) throw Object.assign(new Error('Entre novamente antes de enviar imagens.'), { code: 'unauthenticated' });
-      const processedUrls: string[] = [];
-      for (const file of validFiles) {
-        const blob = await withImageOperationTimeout(
-          compressImage(file),
-          'A preparação da imagem demorou mais que o esperado. Tente uma imagem menor ou em formato JPG/PNG.',
-        );
-        processedUrls.push(await uploadToCloudinary(blob));
+
+      // A6: prefer the signed upload (per-user folder). When the signature
+      // endpoint is not there yet, fall back to the current unsigned preset
+      // and say so — the upload still works.
+      const signature = await fetchCloudinarySignature();
+      if (!signature) {
+        setNoticeMessage('Assinatura de upload indisponível no momento — usando o envio padrão.');
       }
 
-      if (multiple && onImagesChange) {
-        const updated = [...images, ...processedUrls].slice(0, maxFiles);
-        onImagesChange(updated);
-      } else if (onImageUrlChange) {
-        onImageUrlChange(processedUrls[0]);
-      } else if (onImagesChange) {
-        onImagesChange([processedUrls[0]]);
+      // Per-file upload: a failure on one file never discards the ones that
+      // already went up, and never leaves them orphaned without a warning.
+      const processedUrls: string[] = [];
+      const failedFiles: File[] = [];
+      setFileStates(validFiles.map(file => ({ name: file.name, status: 'uploading' as const })));
+      for (let fileIndex = 0; fileIndex < validFiles.length; fileIndex++) {
+        const file = validFiles[fileIndex];
+        try {
+          const blob = await withImageOperationTimeout(
+            compressImage(file),
+            'A preparação da imagem demorou mais que o esperado. Tente uma imagem menor ou em formato JPG/PNG.',
+          );
+          const url = await uploadToCloudinary(blob, signature);
+          processedUrls.push(url);
+          setFileStates(prev => prev.map((entry, idx) => idx === fileIndex ? { ...entry, status: 'done' as const } : entry));
+        } catch (err: any) {
+          failedFiles.push(file);
+          setFileStates(prev => prev.map((entry, idx) => idx === fileIndex ? { ...entry, status: 'error' as const, detail: err?.message || 'Falha no envio.' } : entry));
+        }
       }
-      setPendingFiles([]);
+
+      // Commit whatever succeeded right away.
+      if (processedUrls.length > 0) {
+        if (multiple && onImagesChange) {
+          const updated = [...images, ...processedUrls].slice(0, maxFiles);
+          onImagesChange(updated);
+        } else if (onImageUrlChange) {
+          onImageUrlChange(processedUrls[0]);
+        } else if (onImagesChange) {
+          onImagesChange([processedUrls[0]]);
+        }
+      }
+      setPendingFiles(failedFiles);
+      if (failedFiles.length > 0) {
+        const failedNames = failedFiles.map(file => `"${file.name}"`).join(', ');
+        setErrorMessage(
+          processedUrls.length > 0
+            ? `${processedUrls.length} imagem(ns) enviada(s). Não foi possível enviar ${failedNames} — tente novamente abaixo; as que já subiram foram mantidas.`
+            : `Não foi possível enviar ${failedNames}. O arquivo permanece pronto para tentar novamente.`,
+        );
+      } else {
+        setPendingFiles([]);
+      }
     } catch (err: any) {
       console.error('Erro ao processar imagem:', err);
       setPendingFiles(validFiles);
@@ -195,6 +295,8 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
       setErrorMessage(`${detail} O arquivo permanece pronto para tentar novamente.`);
     } finally {
       setIsUploading(false);
+      // Clear the file input so choosing the same file again fires onChange.
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -209,6 +311,11 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
   const handleAddUrl = () => {
     if (!urlInputValue.trim()) return;
     const trimmed = urlInputValue.trim();
+    if (!isValidImageUrl(trimmed)) {
+      setErrorMessage('Cole uma URL válida de imagem (começando com http:// ou https://).');
+      return;
+    }
+    setErrorMessage(null);
     if (multiple && onImagesChange) {
       onImagesChange([...images, trimmed].slice(0, maxFiles));
     } else if (onImageUrlChange) {
@@ -306,6 +413,26 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
         <button type="button" onClick={() => handleFiles(pendingFiles)} className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:underline">
           Tentar novamente o envio de {pendingFiles.length} imagem(ns)
         </button>
+      )}
+
+      {/* Fallback notice (signed upload unavailable) */}
+      {noticeMessage && (
+        <div className="text-xs text-amber-700 dark:text-amber-300 font-semibold bg-amber-50 dark:bg-amber-950/40 p-2 rounded-xl border border-amber-200 dark:border-amber-900">
+          {noticeMessage}
+        </div>
+      )}
+
+      {/* Per-file upload state */}
+      {fileStates.length > 0 && (
+        <ul className="space-y-1 text-[11px] font-medium">
+          {fileStates.map((entry, idx) => (
+            <li key={idx} className={entry.status === 'error' ? 'text-red-600 dark:text-red-400' : entry.status === 'done' ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600 dark:text-blue-400'}>
+              {entry.status === 'done' ? '✓ ' : entry.status === 'error' ? '✕ ' : '… '}
+              {entry.name}
+              {entry.detail ? ` — ${entry.detail}` : ''}
+            </li>
+          ))}
+        </ul>
       )}
 
       {/* Error Message */}

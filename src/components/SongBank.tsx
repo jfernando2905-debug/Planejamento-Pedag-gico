@@ -53,7 +53,7 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
     if (!name.trim()) return;
 
     onSaveSong({
-      id: editingSong ? editingSong.id : `song-${Date.now()}`,
+      id: editingSong ? editingSong.id : `song-${crypto.randomUUID()}`,
       userId: editingSong ? editingSong.userId : (auth.currentUser?.uid || ''),
       name,
       author,
@@ -103,7 +103,7 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
             <div>
               <div className="flex items-start justify-between">
                 <div>
-                  <h3 className="font-bold text-base text-slate-900 dark:text-white">{s.name}</h3>
+                  <h3 className="font-bold text-base text-slate-900 dark:text-white">{s.name}{s.isSample && <span className="ml-2 align-middle text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}</h3>
                   <p className="text-xs text-slate-500">{s.author || 'Domínio Público'}</p>
                 </div>
                 <Music className="w-5 h-5 text-pink-500 shrink-0" />
