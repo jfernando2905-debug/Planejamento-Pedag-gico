@@ -16,6 +16,7 @@ import {
   auth, 
   signInWithGoogle,
   googleAuthErrorMessage,
+  consumeGoogleRedirectResult,
   GOOGLE_REDIRECT_ERROR_KEY,
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword
@@ -34,16 +35,26 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
   const [loading, setLoading] = useState(false);
 
   // Se voltou de um login por redirect que falhou, mostra o motivo.
+  // Consome o resultado AQUI antes de ler a chave: o efeito do App (pai)
+  // roda DEPOIS do efeito do LoginGate (filho), então ler a chave direto
+  // chegaria antes de ela ser gravada e o erro do redirect nunca apareceria.
   useEffect(() => {
-    try {
-      const code = sessionStorage.getItem(GOOGLE_REDIRECT_ERROR_KEY);
-      if (code) {
-        sessionStorage.removeItem(GOOGLE_REDIRECT_ERROR_KEY);
-        setError(googleAuthErrorMessage(code));
+    let cancelled = false;
+    void consumeGoogleRedirectResult().then(() => {
+      if (cancelled) return;
+      try {
+        const code = sessionStorage.getItem(GOOGLE_REDIRECT_ERROR_KEY);
+        if (code) {
+          sessionStorage.removeItem(GOOGLE_REDIRECT_ERROR_KEY);
+          setError(googleAuthErrorMessage(code));
+        }
+      } catch {
+        // Sem sessionStorage não há erro de redirect para mostrar.
       }
-    } catch {
-      // Sem sessionStorage não há erro de redirect para mostrar.
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleGoogleLogin = async () => {

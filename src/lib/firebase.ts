@@ -129,11 +129,26 @@ export async function consumeGoogleRedirectResult(): Promise<void> {
   }
 }
 
-/** Mensagem em português para cada erro de login com Google. */
+/** Mensagem em português para cada erro de login com Google.
+ * O default inclui o código do erro: sem ele, todo erro não mapeado caía
+ * na mensagem genérica e era impossível saber a causa (foi o que aconteceu
+ * em 12/12 — o erro era um código não mapeado). */
 export function googleAuthErrorMessage(code: string): string {
   switch (code) {
     case 'auth/unauthorized-domain':
       return 'Este endereço (planejamento-pedagogico.vercel.app) não está autorizado no Firebase. Peça ao administrador para liberar o domínio em Authentication → Settings → Authorized domains.';
+    case 'auth/operation-not-allowed':
+      return 'O login com Google está desativado neste projeto. É preciso ativar o provedor Google em Firebase → Authentication → Sign-in method → Google → Ativar.';
+    case 'auth/account-exists-with-different-credential':
+      return 'Já existe uma conta com este e-mail usando outro método de login. Entre com Email e Senha.';
+    case 'auth/user-disabled':
+      return 'Esta conta foi desativada. Fale com o administrador do app.';
+    case 'auth/invalid-api-key':
+      return 'Chave do Firebase inválida na configuração do app (erro auth/invalid-api-key). Fale com o administrador.';
+    case 'auth/app-not-authorized':
+      return 'Este app não está autorizado a usar o login com Google (erro auth/app-not-authorized). Fale com o administrador.';
+    case 'auth/internal-error':
+      return 'Erro interno do Google ao autenticar. Tente de novo em alguns instantes.';
     case 'auth/popup-blocked':
     case 'auth/popup-closed-by-user':
     case 'auth/cancelled-popup-request':
@@ -144,7 +159,7 @@ export function googleAuthErrorMessage(code: string): string {
     case 'auth/network-request-failed':
       return 'Sem conexão com o Google. Verifique a internet e tente de novo.';
     default:
-      return 'Não foi possível autenticar com o Google. Tente entrar com Email e Senha.';
+      return `Não foi possível autenticar com o Google (erro ${code || 'desconhecido'}). Tente entrar com Email e Senha.`;
   }
 }
 
