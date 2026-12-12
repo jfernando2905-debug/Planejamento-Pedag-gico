@@ -579,9 +579,21 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   const handleExportPdf = async () => {
     try {
       setIsGeneratingPdf(true);
-      await generatePlanningPDF(currentPlanning, settings || undefined);
+      const result = await generatePlanningPDF(currentPlanning, settings || undefined);
+      if (result.failedImages > 0) {
+        setToastMessage(
+          result.failedImages === 1
+            ? 'PDF gerado, mas 1 imagem não pôde ser incluída. Verifique a conexão ou a origem da imagem.'
+            : `PDF gerado, mas ${result.failedImages} imagens não puderam ser incluídas. Verifique a conexão ou a origem das imagens.`
+        );
+      } else {
+        setToastMessage('PDF gerado com sucesso!');
+      }
+      setTimeout(() => setToastMessage(''), 4500);
     } catch (err) {
       console.error('Erro ao gerar PDF:', err);
+      setToastMessage('Não foi possível gerar o PDF. Tente novamente.');
+      setTimeout(() => setToastMessage(''), 4500);
     } finally {
       setIsGeneratingPdf(false);
     }
@@ -590,9 +602,21 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   const handleExportDocx = async () => {
     try {
       setIsGeneratingDocx(true);
-      await generatePlanningDOCX(currentPlanning, settings || undefined);
+      const result = await generatePlanningDOCX(currentPlanning, settings || undefined);
+      if (result.failedImages > 0) {
+        setToastMessage(
+          result.failedImages === 1
+            ? 'Word gerado, mas 1 imagem não pôde ser incluída. Verifique a conexão ou a origem da imagem.'
+            : `Word gerado, mas ${result.failedImages} imagens não puderam ser incluídas. Verifique a conexão ou a origem das imagens.`
+        );
+      } else {
+        setToastMessage('Word (DOCX) gerado com sucesso!');
+      }
+      setTimeout(() => setToastMessage(''), 4500);
     } catch (err) {
       console.error('Erro ao gerar DOCX:', err);
+      setToastMessage('Não foi possível gerar o Word. Tente novamente.');
+      setTimeout(() => setToastMessage(''), 4500);
     } finally {
       setIsGeneratingDocx(false);
     }
@@ -870,8 +894,9 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             <button
               id="planning-close-btn"
               onClick={handleCloseEditor}
-              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors flex items-center justify-center shrink-0"
+              className="min-h-11 min-w-11 p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors flex items-center justify-center shrink-0"
               title="Fechar / Voltar aos Planejamentos"
+              aria-label="Fechar / Voltar aos Planejamentos"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
@@ -917,7 +942,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
           <button
             id="planning-bncc-summary-btn"
             onClick={() => setWeeklyBnccSummaryOpen(true)}
-            className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+            className="min-h-11 px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
             title="Ver cobertura e distribuição dos campos de experiências e direitos da BNCC na semana"
           >
             <BarChart3 className="w-4 h-4" />
@@ -928,7 +953,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
           <button
             id="planning-preview-btn"
             onClick={() => setPreviewModalOpen(true)}
-            className="px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+            className="min-h-11 px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <Eye className="w-4 h-4" />
             <span>Visualizar Impressão</span>
@@ -939,7 +964,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             id="planning-export-pdf-btn"
             onClick={handleExportPdf}
             disabled={isGeneratingPdf}
-            className="px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+            className="min-h-11 px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <FileDown className="w-4 h-4" />
             <span>{isGeneratingPdf ? 'Gerando PDF...' : 'Gerar PDF'}</span>
@@ -950,7 +975,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             id="planning-export-docx-btn"
             onClick={handleExportDocx}
             disabled={isGeneratingDocx}
-            className="px-3 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
+            className="min-h-11 px-3 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <FileText className="w-4 h-4" />
             <span>{isGeneratingDocx ? 'Gerando Word...' : 'Gerar Word (DOCX)'}</span>
@@ -960,7 +985,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
           <button
             id="planning-save-firebase-btn"
             onClick={handleSave}
-            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition-all"
+            className="min-h-11 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition-all"
           >
             <Save className="w-4 h-4" />
             <span>{persistenceState === 'saving' ? 'Salvando...' : 'Salvar'}</span>
@@ -974,7 +999,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             <button
               id="planning-exit-btn"
               onClick={handleCloseEditor}
-              className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center gap-1.5 transition-colors"
+              className="min-h-11 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center gap-1.5 transition-colors"
               title="Fechar Edição"
             >
               <X className="w-4 h-4" />
@@ -1316,8 +1341,9 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                           type="button"
                           onClick={() => handleMoveRoutine(idx, 'up')}
                           disabled={idx === 0}
-                          className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
                           title="Mover para cima"
+                          aria-label="Mover para cima"
                         >
                           <ArrowUp className="w-3.5 h-3.5" />
                         </button>
@@ -1325,8 +1351,9 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                           type="button"
                           onClick={() => handleMoveRoutine(idx, 'down')}
                           disabled={idx === currentDay.routine.length - 1}
-                          className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
                           title="Mover para baixo"
+                          aria-label="Mover para baixo"
                         >
                           <ArrowDown className="w-3.5 h-3.5" />
                         </button>
@@ -1334,8 +1361,9 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDuplicateRoutine(item)}
-                          className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-blue-600"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-blue-600"
                           title="Duplicar item"
+                          aria-label="Duplicar item"
                         >
                           <Copy className="w-3.5 h-3.5" />
                         </button>
@@ -1343,8 +1371,9 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDeleteRoutine(item.id)}
-                          className="p-1 rounded hover:bg-red-100 dark:hover:bg-red-950/40 text-slate-400 hover:text-red-600"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-red-100 dark:hover:bg-red-950/40 text-slate-400 hover:text-red-600"
                           title="Excluir item"
+                          aria-label="Excluir item"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1650,16 +1679,18 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDuplicateLesson(lesson)}
-                          className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
                           title="Duplicar aula"
+                          aria-label="Duplicar aula"
                         >
                           <Copy className="w-4 h-4" />
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDeleteLesson(lesson.id)}
-                          className="p-1.5 rounded-lg hover:bg-red-100 text-slate-400 hover:text-red-600 dark:hover:bg-red-950/40 transition-colors"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded-lg hover:bg-red-100 text-slate-400 hover:text-red-600 dark:hover:bg-red-950/40 transition-colors"
                           title="Excluir aula"
+                          aria-label="Excluir aula"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

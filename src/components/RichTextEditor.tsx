@@ -96,6 +96,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
 }) => {
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showHighlightPicker, setShowHighlightPicker] = useState(false);
+  const [editorFailed, setEditorFailed] = useState(false);
 
   const editor = useEditor({
     extensions: [
@@ -143,8 +144,56 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     }
   }, [value, editor]);
 
+  // Se o Tiptap não inicializar em alguns segundos, mostra erro visível
+  // com opção de recarregar, em vez de deixar um buraco em branco.
+  useEffect(() => {
+    if (editor) return;
+    const timer = setTimeout(() => setEditorFailed(true), 3000);
+    return () => clearTimeout(timer);
+  }, [editor]);
+
   if (!editor) {
-    return null;
+    if (editorFailed) {
+      return (
+        <div className="space-y-1.5" id={`rich-editor-wrapper-${label?.toLowerCase().replace(/\s+/g, '-') || 'default'}`}>
+          {label && (
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              {label}
+            </label>
+          )}
+          <div
+            role="alert"
+            className="border border-red-200 dark:border-red-800 rounded-xl p-4 bg-red-50 dark:bg-red-950/40 text-center space-y-2"
+          >
+            <p className="text-sm font-bold text-red-700 dark:text-red-300">
+              Não foi possível carregar o editor de texto.
+            </p>
+            <p className="text-xs text-red-600 dark:text-red-400">
+              Tente recarregar a página. O conteúdo já salvo não será perdido.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="min-h-11 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-sm transition-colors"
+            >
+              Recarregar página
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div className="space-y-1.5" id={`rich-editor-wrapper-${label?.toLowerCase().replace(/\s+/g, '-') || 'default'}`}>
+        {label && (
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            {label}
+          </label>
+        )}
+        <div className="border border-slate-300 dark:border-slate-700 rounded-xl p-3 bg-white dark:bg-slate-800 text-sm text-slate-400 italic">
+          Carregando editor de texto…
+        </div>
+      </div>
+    );
   }
 
   const handleSetLink = () => {
@@ -182,12 +231,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <button
             type="button"
             onClick={() => editor.chain().focus().toggleBold().run()}
-            className={`p-1.5 rounded transition-colors ${
+            className={`min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded transition-colors ${
               editor.isActive('bold')
                 ? 'bg-blue-600 text-white font-bold'
                 : 'hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
-            title="Negrito"
+            title="Negrito" aria-label="Negrito"
           >
             <Bold className="w-3.5 h-3.5" />
           </button>
@@ -196,12 +245,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <button
             type="button"
             onClick={() => editor.chain().focus().toggleItalic().run()}
-            className={`p-1.5 rounded transition-colors ${
+            className={`min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded transition-colors ${
               editor.isActive('italic')
                 ? 'bg-blue-600 text-white'
                 : 'hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
-            title="Itálico"
+            title="Itálico" aria-label="Itálico"
           >
             <Italic className="w-3.5 h-3.5" />
           </button>
@@ -210,12 +259,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <button
             type="button"
             onClick={() => editor.chain().focus().toggleUnderline().run()}
-            className={`p-1.5 rounded transition-colors ${
+            className={`min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded transition-colors ${
               editor.isActive('underline')
                 ? 'bg-blue-600 text-white'
                 : 'hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
-            title="Sublinhado"
+            title="Sublinhado" aria-label="Sublinhado"
           >
             <UnderlineIcon className="w-3.5 h-3.5" />
           </button>
@@ -224,12 +273,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <button
             type="button"
             onClick={() => editor.chain().focus().toggleStrike().run()}
-            className={`p-1.5 rounded transition-colors ${
+            className={`min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded transition-colors ${
               editor.isActive('strike')
                 ? 'bg-blue-600 text-white'
                 : 'hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
-            title="Tachado"
+            title="Tachado" aria-label="Tachado"
           >
             <Strikethrough className="w-3.5 h-3.5" />
           </button>
@@ -240,8 +289,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <select
             onChange={handleFontSizeChange}
             value={editor.getAttributes('textStyle').fontSize || ''}
-            className="h-7 px-1.5 text-[11px] font-medium bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 rounded focus:outline-none"
-            title="Tamanho da fonte"
+            className="h-11 px-1.5 text-[11px] font-medium bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 rounded focus:outline-none"
+            title="Tamanho da fonte" aria-label="Tamanho da fonte"
           >
             {FONT_SIZES.map((size) => (
               <option key={size.value} value={size.value}>
@@ -258,8 +307,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                 setShowColorPicker(!showColorPicker);
                 setShowHighlightPicker(false);
               }}
-              className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center gap-0.5"
-              title="Cor do texto"
+              className="min-h-11 min-w-11 p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center gap-0.5"
+              title="Cor do texto" aria-label="Cor do texto"
             >
               <Palette className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
               <ChevronDown className="w-2.5 h-2.5 opacity-60" />
@@ -283,9 +332,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                         }
                         setShowColorPicker(false);
                       }}
-                      className="w-6 h-6 rounded-full border border-slate-300 flex items-center justify-center text-[10px] hover:scale-110 transition-transform"
+                      className="w-11 h-11 rounded-full border border-slate-300 flex items-center justify-center text-[10px] hover:scale-110 transition-transform"
                       style={{ backgroundColor: c.value || '#000000' }}
-                      title={c.label}
+                      title={c.label} aria-label={c.label}
                     />
                   ))}
                 </div>
@@ -301,8 +350,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                 setShowHighlightPicker(!showHighlightPicker);
                 setShowColorPicker(false);
               }}
-              className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center gap-0.5"
-              title="Cor de destaque (Marca-texto)"
+              className="min-h-11 min-w-11 p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center gap-0.5"
+              title="Cor de destaque (Marca-texto)" aria-label="Cor de destaque (Marca-texto)"
             >
               <Highlighter className="w-3.5 h-3.5 text-amber-500" />
               <ChevronDown className="w-2.5 h-2.5 opacity-60" />
@@ -326,9 +375,9 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                         }
                         setShowHighlightPicker(false);
                       }}
-                      className="h-6 rounded border border-slate-300 flex items-center justify-center text-[9px] hover:scale-105 transition-transform"
+                      className="h-11 min-w-11 rounded border border-slate-300 flex items-center justify-center text-[9px] hover:scale-105 transition-transform"
                       style={{ backgroundColor: h.value || '#ffffff' }}
-                      title={h.label}
+                      title={h.label} aria-label={h.label}
                     >
                       {!h.value ? '❌' : ''}
                     </button>
@@ -344,12 +393,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <button
             type="button"
             onClick={() => editor.chain().focus().setTextAlign('left').run()}
-            className={`p-1.5 rounded transition-colors ${
+            className={`min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded transition-colors ${
               editor.isActive({ textAlign: 'left' })
                 ? 'bg-blue-600 text-white'
                 : 'hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
-            title="Alinhar à esquerda"
+            title="Alinhar à esquerda" aria-label="Alinhar à esquerda"
           >
             <AlignLeft className="w-3.5 h-3.5" />
           </button>
@@ -358,12 +407,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <button
             type="button"
             onClick={() => editor.chain().focus().setTextAlign('center').run()}
-            className={`p-1.5 rounded transition-colors ${
+            className={`min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded transition-colors ${
               editor.isActive({ textAlign: 'center' })
                 ? 'bg-blue-600 text-white'
                 : 'hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
-            title="Centralizar"
+            title="Centralizar" aria-label="Centralizar"
           >
             <AlignCenter className="w-3.5 h-3.5" />
           </button>
@@ -372,12 +421,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <button
             type="button"
             onClick={() => editor.chain().focus().setTextAlign('right').run()}
-            className={`p-1.5 rounded transition-colors ${
+            className={`min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded transition-colors ${
               editor.isActive({ textAlign: 'right' })
                 ? 'bg-blue-600 text-white'
                 : 'hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
-            title="Alinhar à direita"
+            title="Alinhar à direita" aria-label="Alinhar à direita"
           >
             <AlignRight className="w-3.5 h-3.5" />
           </button>
@@ -388,12 +437,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <button
             type="button"
             onClick={() => editor.chain().focus().toggleBulletList().run()}
-            className={`p-1.5 rounded transition-colors ${
+            className={`min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded transition-colors ${
               editor.isActive('bulletList')
                 ? 'bg-blue-600 text-white'
                 : 'hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
-            title="Lista com marcadores"
+            title="Lista com marcadores" aria-label="Lista com marcadores"
           >
             <List className="w-3.5 h-3.5" />
           </button>
@@ -402,12 +451,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <button
             type="button"
             onClick={() => editor.chain().focus().toggleOrderedList().run()}
-            className={`p-1.5 rounded transition-colors ${
+            className={`min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded transition-colors ${
               editor.isActive('orderedList')
                 ? 'bg-blue-600 text-white'
                 : 'hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
-            title="Lista numerada"
+            title="Lista numerada" aria-label="Lista numerada"
           >
             <ListOrdered className="w-3.5 h-3.5" />
           </button>
@@ -416,12 +465,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <button
             type="button"
             onClick={() => editor.chain().focus().toggleBlockquote().run()}
-            className={`p-1.5 rounded transition-colors ${
+            className={`min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded transition-colors ${
               editor.isActive('blockquote')
                 ? 'bg-blue-600 text-white'
                 : 'hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
-            title="Citação / Recuo"
+            title="Citação / Recuo" aria-label="Citação / Recuo"
           >
             <Quote className="w-3.5 h-3.5" />
           </button>
@@ -430,12 +479,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <button
             type="button"
             onClick={handleSetLink}
-            className={`p-1.5 rounded transition-colors ${
+            className={`min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded transition-colors ${
               editor.isActive('link')
                 ? 'bg-blue-600 text-white'
                 : 'hover:bg-slate-200 dark:hover:bg-slate-700'
             }`}
-            title="Inserir / Editar Link"
+            title="Inserir / Editar Link" aria-label="Inserir / Editar Link"
           >
             <LinkIcon className="w-3.5 h-3.5" />
           </button>
@@ -444,8 +493,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             <button
               type="button"
               onClick={() => editor.chain().focus().unsetLink().run()}
-              className="p-1.5 rounded hover:bg-red-100 text-red-600 dark:hover:bg-red-950/40"
-              title="Remover Link"
+              className="min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded hover:bg-red-100 text-red-600 dark:hover:bg-red-950/40"
+              title="Remover Link" aria-label="Remover Link"
             >
               <Unlink className="w-3.5 h-3.5" />
             </button>
@@ -458,8 +507,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             type="button"
             onClick={() => editor.chain().focus().undo().run()}
             disabled={!editor.can().undo()}
-            className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
-            title="Desfazer"
+            className="min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
+            title="Desfazer" aria-label="Desfazer"
           >
             <Undo className="w-3.5 h-3.5" />
           </button>
@@ -469,8 +518,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             type="button"
             onClick={() => editor.chain().focus().redo().run()}
             disabled={!editor.can().redo()}
-            className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
-            title="Refazer"
+            className="min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
+            title="Refazer" aria-label="Refazer"
           >
             <Redo className="w-3.5 h-3.5" />
           </button>
@@ -479,8 +528,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <button
             type="button"
             onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}
-            className="p-1.5 rounded hover:bg-amber-100 text-amber-700 dark:hover:bg-amber-950/40"
-            title="Limpar formatação"
+            className="min-h-11 min-w-11 flex items-center justify-center p-1.5 rounded hover:bg-amber-100 text-amber-700 dark:hover:bg-amber-950/40"
+            title="Limpar formatação" aria-label="Limpar formatação"
           >
             <Eraser className="w-3.5 h-3.5" />
           </button>
@@ -488,11 +537,11 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           {/* Emojis Palette */}
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-[160px] sm:max-w-none ml-auto">
             {COMMON_EMOJIS.map((emoji) => (
-              <button
+              <button aria-label="Inserir emoji"
                 key={emoji}
                 type="button"
                 onClick={() => editor.chain().focus().insertContent(emoji).run()}
-                className="hover:scale-125 transition-transform text-xs p-0.5"
+                className="min-h-8 min-w-8 flex items-center justify-center hover:scale-125 transition-transform text-xs p-0.5"
               >
                 {emoji}
               </button>
