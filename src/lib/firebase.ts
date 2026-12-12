@@ -84,6 +84,10 @@ const POPUP_FALLBACK_CODES = [
   'auth/cancelled-popup-request',
   'auth/operation-not-supported-in-this-environment',
   'auth/web-storage-unsupported',
+  // Erro interno/rede no popup: o redirect usa navegação em tela cheia
+  // (sem depender do popup/iframe), então vale como segundo caminho.
+  'auth/internal-error',
+  'auth/network-request-failed',
 ];
 
 /** Tenta o popup; se o ambiente não aceitar popup, usa redirect (navega para o Google). Retorna 'popup' ou 'redirect'. */
