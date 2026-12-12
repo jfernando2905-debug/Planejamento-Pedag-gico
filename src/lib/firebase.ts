@@ -110,8 +110,28 @@ export async function signInWithGoogle(): Promise<'popup' | 'redirect'> {
   }
 }
 
-/** Na abertura do app, consome o resultado de um login por redirect. Guarda o código do erro (se houver) para a tela de login exibir. */
-export async function consumeGoogleRedirectResult(): Promise<void> {
+/** Na abertura do app, consome o resultado de um login por redirect. Guarda o código do erro (se houver) para a tela de login exibir.
+ *
+ * CHAMADA ÚNICA (single-flight): o resultado do redirect só pode ser
+ * consumido uma vez por carregamento da página — duas chamadas concorrentes
+ * ao getRedirectResult disputam o mesmo resultado e uma delas pode devolver
+ * null (ou o erro pode se perder). Por isso todas as chamadas partilham a
+ * mesma promise do módulo; o único chamador é o LoginGate, que lê a chave
+ * de erro depois que o consumo resolve.
+ *
+ * Além disso, o consumo precisa do script https://apis.google.com/js/api.js
+ * (gapi.iframes), carregado pelo SDK para abrir o iframe oculto de auth —
+ * o CSP precisa liberá-lo em script-src, senão o consumo falha com
+ * auth/internal-error na volta do redirect. */
+let redirectResultPromise: Promise<void> | null = null;
+export function consumeGoogleRedirectResult(): Promise<void> {
+  if (!redirectResultPromise) {
+    redirectResultPromise = consumeGoogleRedirectResultOnce();
+  }
+  return redirectResultPromise;
+}
+
+async function consumeGoogleRedirectResultOnce(): Promise<void> {
   let pending = false;
   try {
     pending = sessionStorage.getItem(GOOGLE_REDIRECT_PENDING_KEY) === '1';
