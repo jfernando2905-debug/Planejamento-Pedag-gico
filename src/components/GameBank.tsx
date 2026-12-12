@@ -56,7 +56,7 @@ export const GameBank: React.FC<GameBankProps> = ({ games = [], onSaveGame, onDe
     if (!name.trim()) return;
 
     onSaveGame({
-      id: editingGame ? editingGame.id : `game-${Date.now()}`,
+      id: editingGame ? editingGame.id : `game-${crypto.randomUUID()}`,
       userId: editingGame ? editingGame.userId : (auth.currentUser?.uid || ''),
       name,
       category,
@@ -109,7 +109,7 @@ export const GameBank: React.FC<GameBankProps> = ({ games = [], onSaveGame, onDe
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">{g.category}</span>
                 <span className="text-[10px] text-slate-400">{g.ageRange}</span>
               </div>
-              <h3 className="font-bold text-base text-slate-900 dark:text-white">{g.name}</h3>
+              <h3 className="font-bold text-base text-slate-900 dark:text-white">{g.name}{g.isSample && <span className="ml-2 align-middle text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}</h3>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-2 line-clamp-4">{g.description}</p>
               {g.materials && <p className="text-[11px] text-slate-500 mt-2"><strong>Materiais:</strong> {g.materials}</p>}
             </div>

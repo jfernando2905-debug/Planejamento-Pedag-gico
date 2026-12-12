@@ -94,7 +94,7 @@ export const LessonBank: React.FC<LessonBankProps> = ({
     const materialsArray = materials.split(',').map(s => s.trim()).filter(Boolean);
 
     const lessonObj: SavedLesson = {
-      id: editingLesson ? editingLesson.id : `lesson-${Date.now()}`,
+      id: editingLesson ? editingLesson.id : `lesson-${crypto.randomUUID()}`,
       userId: editingLesson ? editingLesson.userId : (auth.currentUser?.uid || ''),
       name,
       subject,
@@ -169,7 +169,7 @@ export const LessonBank: React.FC<LessonBankProps> = ({
                     {l.subject}
                   </span>
                   <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1">
-                    {l.name}
+                    {l.name}{l.isSample && <span className="ml-2 align-middle text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}
                   </h3>
                   <p className="text-xs text-slate-500 font-medium">{l.theme}</p>
                 </div>
