@@ -4,6 +4,7 @@ import { Story } from '../types';
 import { auth } from '../lib/firebase';
 import { ImageUploader } from './ImageUploader';
 import { RichTextEditor } from './RichTextEditor';
+import { PrimaryButton } from './PrimaryButton';
 import { findDuplicateStory } from '../lib/storyUtils';
 
 interface SaveStoryModalProps {
@@ -104,7 +105,8 @@ export const SaveStoryModal: React.FC<SaveStoryModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+            aria-label="Fechar"
+            className="min-h-11 min-w-11 p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center justify-center"
           >
             <X className="w-5 h-5" />
           </button>
@@ -130,7 +132,7 @@ export const SaveStoryModal: React.FC<SaveStoryModalProps> = ({
                       setObjectives(duplicateStory.objectives || objectives);
                       setImageUrl(duplicateStory.imageUrl || imageUrl);
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] flex items-center gap-1 shadow-sm transition-colors"
+                    className="min-h-11 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] flex items-center gap-1 shadow-sm transition-colors"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     <span>Substituir / Atualizar esta existente</span>
@@ -140,7 +142,7 @@ export const SaveStoryModal: React.FC<SaveStoryModalProps> = ({
                     onClick={() => {
                       setTargetExistingStoryId(null);
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 font-semibold text-[11px] transition-colors"
+                    className="min-h-11 px-3 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 font-semibold text-[11px] transition-colors"
                   >
                     Salvar como nova mesmo assim
                   </button>
@@ -235,22 +237,18 @@ export const SaveStoryModal: React.FC<SaveStoryModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 font-semibold text-xs transition-colors"
+            className="min-h-11 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 font-semibold text-xs transition-colors"
           >
             Cancelar
           </button>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleSubmit()}
-              className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-amber-600/20 transition-all"
-            >
+            <PrimaryButton type="button" onClick={() => handleSubmit()}>
               <Save className="w-4 h-4" />
               <span>
                 {targetExistingStoryId ? 'Salvar Alterações no Banco' : 'Salvar no Banco de Histórias'}
               </span>
-            </button>
+            </PrimaryButton>
           </div>
         </div>
 

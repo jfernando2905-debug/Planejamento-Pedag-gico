@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   auth, 
   onAuthStateChanged, 
@@ -42,7 +42,7 @@ import { SAMPLE_LESSONS, SAMPLE_STORIES, SAMPLE_SONGS, SAMPLE_GAMES } from './da
 import { SAMPLE_BIBLE_LESSONS } from './data/sampleBibleLessons';
 import { Sidebar } from './components/Sidebar';
 import { Dashboard } from './components/Dashboard';
-import { PlanningEditor } from './components/PlanningEditor';
+import { PlanningEditor, type DayKey } from './components/PlanningEditor';
 import { PlanningList } from './components/PlanningList';
 import { LessonBank } from './components/LessonBank';
 import { StoryBank } from './components/StoryBank';
@@ -57,6 +57,7 @@ import { PwaInstallModal } from './components/PwaInstallModal';
 import { PwaReloadPrompt } from './components/PwaReloadPrompt';
 import { LoginGate } from './components/LoginGate';
 import { getWeekDates, buildDefaultRoutineForDay } from './lib/dateUtils';
+import { loadUiValue, saveUiValue } from './lib/uiState';
 import { WifiOff } from 'lucide-react';
 
 function createFreshPlanning(userId: string, currentSettings: SchoolSettings | null): WeeklyPlanning {
@@ -64,10 +65,10 @@ function createFreshPlanning(userId: string, currentSettings: SchoolSettings | n
   return {
     id: `planning-${crypto.randomUUID()}`,
     userId: userId,
-    schoolName: currentSettings?.schoolName || 'Escola de Educação Infantil Cristão de Curitiba',
-    className: currentSettings?.defaultClass || 'KINDER 3',
+    schoolName: currentSettings?.schoolName || '',
+    className: currentSettings?.defaultClass || '',
     year: new Date(weekData.monday).getFullYear().toString(),
-    teacher: currentSettings?.teacherName || 'Profe Camila',
+    teacher: currentSettings?.teacherName || '',
     period: currentSettings?.defaultPeriod || 'Vespertino',
     week: weekData.weekLabel,
     startDate: weekData.startDateIso,
@@ -116,8 +117,73 @@ function createFreshPlanning(userId: string, currentSettings: SchoolSettings | n
   };
 }
 
+const KNOWN_TABS = [
+  'dashboard',
+  'novo-planejamento',
+  'planejamentos',
+  'banco-aulas',
+  'banco-historias',
+  'banco-musicas',
+  'banco-brincadeiras',
+  'banco-materiais',
+  'banco-biblico',
+  'banco-bncc',
+] as const;
+
+// Item 3: a aba ativa vive na URL (#/aba), então Voltar/Avançar do navegador
+// e do celular navegam dentro do app. Aba desconhecida ou sem hash cai no dashboard.
+const tabFromHash = (): string => {
+  const hash = window.location.hash.replace(/^#\/?/, '');
+  return (KNOWN_TABS as readonly string[]).includes(hash) ? hash : 'dashboard';
+};
+
+const VALID_DAY_KEYS = ['segunda', 'terca', 'quarta', 'quinta', 'sexta'] as const;
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<string>('dashboard');
+  const [activeTab, setActiveTab] = useState<string>(() => tabFromHash());
+  const activeTabRef = useRef(activeTab);
+  // Item 3: o dia ativo do editor é levantado para o App — trocar de aba
+  // não desmonta mais esse estado — e persistido para sobreviver ao reload.
+  const [activeDayKey, setActiveDayKey] = useState<DayKey>(() => {
+    const saved = loadUiValue('pp:editor:active-day', 'segunda');
+    return (VALID_DAY_KEYS as readonly string[]).includes(saved) ? (saved as DayKey) : 'segunda';
+  });
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+
+  useEffect(() => {
+    saveUiValue('pp:editor:active-day', activeDayKey);
+  }, [activeDayKey]);
+
+  // Item 3: trocar de aba empilha uma entrada no histórico; Voltar/Avançar
+  // (botão do navegador ou gesto do celular) lê a aba da URL. Ir para a
+  // aba atual não empilha entrada duplicada.
+  const navigateToTab = useCallback((tab: string) => {
+    if (activeTabRef.current === tab) return;
+    activeTabRef.current = tab;
+    try {
+      window.history.pushState({ tab }, '', `#/${tab}`);
+    } catch {
+      // Histórico indisponível — a troca de aba continua valendo.
+    }
+    setActiveTab(tab);
+  }, []);
+
+  useEffect(() => {
+    const syncTabFromUrl = () => {
+      const tab = tabFromHash();
+      activeTabRef.current = tab;
+      setActiveTab(tab);
+    };
+    window.addEventListener('popstate', syncTabFromUrl);
+    window.addEventListener('hashchange', syncTabFromUrl);
+    return () => {
+      window.removeEventListener('popstate', syncTabFromUrl);
+      window.removeEventListener('hashchange', syncTabFromUrl);
+    };
+  }, []);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -134,6 +200,10 @@ export default function App() {
   const [recoveryDraft, setRecoveryDraft] = useState<PlanningDraft | null>(null);
   // M7: visible load errors, one per section, instead of a silently empty screen.
   const [bankErrors, setBankErrors] = useState<Record<string, string>>({});
+  // Item 5: primeiro snapshot ainda não chegou = carregando. Depois dele,
+  // lista vazia é estado vazio de verdade, não carregamento.
+  const [planningsLoading, setPlanningsLoading] = useState<boolean>(true);
+  const [banksLoading, setBanksLoading] = useState<Record<string, boolean>>({});
   // M7: bank items whose remote write/delete failed stay visible and pending.
   const [pendingBankOps, setPendingBankOps] = useState<Array<{ key: string; collection: string; label: string; kind: 'save' | 'delete'; item?: unknown; id?: string }>>([]);
   // A4: plannings with a local draft newer than the confirmed remote revision.
@@ -148,15 +218,19 @@ export default function App() {
   const [games, setGames] = useState<Game[]>([]);
   const [bibleLessons, setBibleLessons] = useState<BibleLesson[]>([]);
 
+  // Conta nova começa com os dados pré-preenchidos VAZIOS: a professora
+  // preenche escola, nome, telefone e turma nas configurações. Contas
+  // existentes não são afetadas — o listener do Firestore sobrescreve este
+  // estado inicial com os dados já salvos.
   const [settings, setSettings] = useState<SchoolSettings | null>({
     userId: '',
-    schoolName: 'Escola de Educação Infantil Cristão de Curitiba',
+    schoolName: '',
     logoUrl: '',
-    teacherName: 'Profe Camila',
-    city: 'Curitiba',
-    state: 'PR',
-    phone: '(41) 99999-9999',
-    defaultClass: 'KINDER 3'
+    teacherName: '',
+    city: '',
+    state: '',
+    phone: '',
+    defaultClass: ''
   });
 
   // Active Unsubscribe Listeners Ref
@@ -208,6 +282,18 @@ export default function App() {
     return nextVersion;
   };
 
+  // Dia em que a aula gerada pela IA deve cair: o dia ativo do editor; sem
+  // dia ativo, o dia atual da semana (seg–sex); por último, segunda-feira.
+  const resolveAiLessonDayKey = (): 'segunda' | 'terca' | 'quarta' | 'quinta' | 'sexta' => {
+    const valid = ['segunda', 'terca', 'quarta', 'quinta', 'sexta'] as const;
+    if ((valid as readonly string[]).includes(activeDayKey)) {
+      return activeDayKey as typeof valid[number];
+    }
+    const today = new Date().getDay(); // 0 = domingo … 5 = sexta
+    if (today >= 1 && today <= 5) return valid[today - 1];
+    return 'segunda';
+  };
+
   useEffect(() => {
     currentPlanningRef.current = currentPlanning;
   }, [currentPlanning]);
@@ -217,6 +303,43 @@ export default function App() {
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
   const [pwaModalOpen, setPwaModalOpen] = useState(false);
+
+  // Item 3: com um modal global aberto, Voltar fecha o modal em vez de
+  // trocar de aba. Cada abertura empilha uma entrada; cada Voltar fecha
+  // um modal (o listener abaixo) sem tocar na aba.
+  const anyAppModalOpen = authModalOpen || settingsModalOpen || aiAssistantOpen || pwaModalOpen;
+  const closeTopAppModalRef = useRef<() => void>(() => {});
+  const appModalPushedRef = useRef(false);
+  useEffect(() => {
+    closeTopAppModalRef.current = () => {
+      if (aiAssistantOpen) setAiAssistantOpen(false);
+      else if (settingsModalOpen) setSettingsModalOpen(false);
+      else if (authModalOpen) setAuthModalOpen(false);
+      else if (pwaModalOpen) setPwaModalOpen(false);
+    };
+  });
+  useEffect(() => {
+    if (anyAppModalOpen && !appModalPushedRef.current) {
+      try {
+        window.history.pushState({ appModal: true }, '', window.location.href);
+      } catch {
+        // Histórico indisponível — o modal continua abrindo normalmente.
+      }
+      appModalPushedRef.current = true;
+    } else if (!anyAppModalOpen) {
+      appModalPushedRef.current = false;
+    }
+  }, [anyAppModalOpen]);
+  useEffect(() => {
+    const onPopStateCloseAppModal = () => {
+      if (appModalPushedRef.current) {
+        appModalPushedRef.current = false;
+        closeTopAppModalRef.current();
+      }
+    };
+    window.addEventListener('popstate', onPopStateCloseAppModal);
+    return () => window.removeEventListener('popstate', onPopStateCloseAppModal);
+  }, []);
 
   // PWA Install Prompt & Network State
   const [installPrompt, setInstallPrompt] = useState<any>(null);
@@ -453,11 +576,13 @@ export default function App() {
     setter: React.Dispatch<React.SetStateAction<T[]>>,
   ) => {
     const subscribe = () => {
+      setBanksLoading(prev => ({ ...prev, [key]: true }));
       const bankQuery = query(collection(db, collectionName), where('userId', '==', uid));
       const unsub = onSnapshot(bankQuery, (snapshot) => {
         const items: T[] = [];
         snapshot.forEach(d => items.push({ id: d.id, ...d.data() } as T));
         setter(items);
+        setBanksLoading(prev => ({ ...prev, [key]: false }));
         setBankErrors(prev => {
           if (!prev[key]) return prev;
           const next = { ...prev };
@@ -466,6 +591,7 @@ export default function App() {
         });
       }, (err) => {
         handleFirestoreError(err, OperationType.LIST, collectionName);
+        setBanksLoading(prev => ({ ...prev, [key]: false }));
         setBankErrors(prev => ({ ...prev, [key]: `Não foi possível carregar ${BANK_LABELS[key] || collectionName}. Verifique a conexão e tente novamente.` }));
       });
       bankUnsubsRef.current[key] = unsub;
@@ -638,7 +764,9 @@ export default function App() {
         try {
           const subscribePlannings = () => {
             const planningsQuery = query(collection(db, 'plannings'), where('userId', '==', firebaseUser.uid));
+            setPlanningsLoading(true);
             const unsubPlannings = onSnapshot(planningsQuery, async (snapshot) => {
+              setPlanningsLoading(false);
               const loadedPlannings: WeeklyPlanning[] = [];
               await Promise.all(snapshot.docs.map(async (docSnap) => {
                 const root = docSnap.data() as WeeklyPlanning & { storageFormat?: string };
@@ -709,6 +837,7 @@ export default function App() {
               void refreshPendingSync();
             }, (err) => {
               handleFirestoreError(err, OperationType.LIST, 'plannings');
+              setPlanningsLoading(false);
               setBankErrors(prev => ({ ...prev, plannings: 'Não foi possível carregar os planejamentos. Verifique a conexão e tente novamente.' }));
             });
             bankUnsubsRef.current.plannings = unsubPlannings;
@@ -740,6 +869,8 @@ export default function App() {
         setUser(null);
         setPlannings([]);
         setCurrentPlanning(null);
+        setPlanningsLoading(false);
+        setBanksLoading({});
       }
       setAuthLoading(false);
     });
@@ -940,7 +1071,7 @@ export default function App() {
 
     await handleSavePlanningFirebase(duplicated);
     setCurrentPlanning(duplicated);
-    setActiveTab('novo-planejamento');
+    navigateToTab('novo-planejamento');
   };
 
   // Delete Planning — A2: the root document AND the five day subdocuments
@@ -1208,15 +1339,36 @@ export default function App() {
     }
   };
 
+  // Item 3: guarda de "Novo Planejamento" — o editor avisa se há edição
+  // suja (handleEditorDirtyChange) e, nesse caso, o App pede ao editor
+  // para abrir o modal "Alterações Não Salvas!" em vez de trocar o
+  // planejamento na hora.
+  const editorDirtyRef = useRef(false);
+  const handleEditorDirtyChange = useCallback((dirty: boolean) => {
+    editorDirtyRef.current = dirty;
+  }, []);
+  const [newPlanningGuardRequest, setNewPlanningGuardRequest] = useState<{ id: number } | null>(null);
+  const handleNewPlanningGuardConsumed = useCallback(() => {
+    setNewPlanningGuardRequest(null);
+  }, []);
+
   // New Fresh Planning Creation with pre-filled routines and schedules (13:00 to 17:15)
-  const handleCreateNewPlanning = () => {
+  const createNewPlanningNow = useCallback(() => {
     const activeUid = auth.currentUser?.uid || user?.uid;
     if (!activeUid) return;
     const newPlanning = createFreshPlanning(activeUid, settings);
-    
+
     // Set active draft without adding to saved plannings until explicitly saved
     setCurrentPlanning(newPlanning);
-    setActiveTab('novo-planejamento');
+    navigateToTab('novo-planejamento');
+  }, [user?.uid, settings, navigateToTab]);
+
+  const handleCreateNewPlanning = () => {
+    if (activeTabRef.current === 'novo-planejamento' && editorDirtyRef.current) {
+      setNewPlanningGuardRequest({ id: Date.now() });
+      return;
+    }
+    createNewPlanningNow();
   };
 
   // Discard local unsaved draft changes
@@ -1245,7 +1397,7 @@ export default function App() {
     setRecoveryDraft(null);
     setPersistenceState('offline/pending');
     setPersistenceMessage('Rascunho local recuperado. Salve quando estiver pronto para sincronizar.');
-    setActiveTab('novo-planejamento');
+    navigateToTab('novo-planejamento');
   };
 
   // Loading Screen
@@ -1369,7 +1521,7 @@ export default function App() {
       {/* Sidebar Navigation */}
       <Sidebar
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={navigateToTab}
         user={user}
         settings={settings}
         onOpenAuth={() => setAuthModalOpen(true)}
@@ -1399,7 +1551,7 @@ export default function App() {
         
         {activeTab === 'dashboard' && (
           <Dashboard
-            setActiveTab={setActiveTab}
+            setActiveTab={navigateToTab}
             plannings={plannings}
             lessons={realLessons}
             stories={realStories}
@@ -1411,7 +1563,7 @@ export default function App() {
             onOpenSettings={() => setSettingsModalOpen(true)}
             onSelectPlanning={(p) => {
               setCurrentPlanning(p);
-              setActiveTab('novo-planejamento');
+              navigateToTab('novo-planejamento');
             }}
             onNewPlanning={handleCreateNewPlanning}
           />
@@ -1433,18 +1585,23 @@ export default function App() {
                 setPlannings(prev => prev.map(p => p.id === versioned.id ? versioned : p));
               }}
               onDiscardChanges={handleDiscardChanges}
+              activeDayKey={activeDayKey}
+              onActiveDayChange={setActiveDayKey}
+              onDirtyChange={handleEditorDirtyChange}
+              newPlanningGuardRequest={newPlanningGuardRequest}
+              onNewPlanningGuardConsumed={handleNewPlanningGuardConsumed}
+              onConfirmNewPlanning={createNewPlanningNow}
               onSaveFirebase={handleSavePlanningFirebase}
               onAcceptRemotePlanning={handleAcceptRemotePlanning}
               persistenceState={persistenceState}
               persistenceMessage={persistenceMessage}
               settings={settings}
-              onOpenAiAssistant={() => setAiAssistantOpen(true)}
               savedLessons={visibleLessons}
               onSaveLessonToBank={handleSaveLesson}
               stories={visibleStories}
               onSaveStoryToBank={handleSaveStory}
               bibleLessons={visibleBibleLessons}
-              onClose={() => setActiveTab('planejamentos')}
+              onClose={() => navigateToTab('planejamentos')}
             />
           </PlanningErrorBoundary>
         )}
@@ -1452,9 +1609,10 @@ export default function App() {
         {activeTab === 'planejamentos' && (
           <PlanningList
             plannings={plannings}
+            loading={planningsLoading}
             onSelectPlanning={(p) => {
               setCurrentPlanning(p);
-              setActiveTab('novo-planejamento');
+              navigateToTab('novo-planejamento');
             }}
             onDuplicatePlanning={handleDuplicatePlanning}
             onDeletePlanning={handleDeletePlanning}
@@ -1466,6 +1624,7 @@ export default function App() {
         {activeTab === 'banco-aulas' && (
           <LessonBank
             lessons={visibleLessons || []}
+            loading={banksLoading.lessons}
             onSaveLesson={handleSaveLesson}
             onDeleteLesson={handleDeleteLesson}
             onToggleFavorite={handleToggleFavoriteLesson}
@@ -1475,6 +1634,7 @@ export default function App() {
         {activeTab === 'banco-historias' && (
           <StoryBank
             stories={visibleStories || []}
+            loading={banksLoading.stories}
             onSaveStory={handleSaveStory}
             onDeleteStory={handleDeleteStory}
           />
@@ -1483,6 +1643,7 @@ export default function App() {
         {activeTab === 'banco-musicas' && (
           <SongBank
             songs={visibleSongs || []}
+            loading={banksLoading.songs}
             onSaveSong={handleSaveSong}
             onDeleteSong={handleDeleteSong}
           />
@@ -1491,6 +1652,7 @@ export default function App() {
         {activeTab === 'banco-brincadeiras' && (
           <GameBank
             games={visibleGames || []}
+            loading={banksLoading.games}
             onSaveGame={handleSaveGame}
             onDeleteGame={handleDeleteGame}
           />
@@ -1499,6 +1661,7 @@ export default function App() {
         {(activeTab === 'banco-materiais' || activeTab === 'banco-biblico') && (
           <BibleBank
             bibleLessons={visibleBibleLessons || []}
+            loading={banksLoading.bibleLessons}
             onSaveBibleLesson={handleSaveBibleLesson}
             onDeleteBibleLesson={handleDeleteBibleLesson}
             onToggleFavorite={handleToggleFavoriteBible}
@@ -1535,20 +1698,23 @@ export default function App() {
         isOpen={aiAssistantOpen}
         onClose={() => setAiAssistantOpen(false)}
         onSaveToBank={handleSaveLesson}
-        defaultClass={settings?.defaultClass || 'KINDER 3'}
-        defaultTeacher={settings?.teacherName || 'Profe Camila'}
+        defaultClass={settings?.defaultClass || ''}
+        defaultTeacher={settings?.teacherName || ''}
         onApplyPlanning={async (newPlanning) => {
           const activeUid = auth.currentUser?.uid || user?.uid;
           if (!activeUid) return;
-          const withUid = { ...newPlanning, userId: activeUid };
-          await handleSavePlanningFirebase(withUid);
-          setCurrentPlanning(withUid);
-          setActiveTab('novo-planejamento');
+          // RASCUNHO local: abre no editor para a professora conferir as datas
+          // antes de salvar. NÃO salva sozinho na nuvem nem entra na lista de
+          // planejamentos salvos (igual a um planejamento novo em branco).
+          const draft = { ...newPlanning, userId: activeUid, aiDraft: true };
+          dirtyPlanningIdsRef.current.add(draft.id);
+          currentPlanningRef.current = draft;
+          setCurrentPlanning(draft);
+          navigateToTab('novo-planejamento');
           setAiAssistantOpen(false);
         }}
         onApplyLesson={async (lessonData) => {
-          const activeUid = auth.currentUser?.uid || user?.uid;
-          if (!activeUid) return;
+          if (!currentPlanning) return;
           const newLesson: Lesson = {
             id: `lesson-${crypto.randomUUID()}`,
             subject: lessonData.subject || 'LINGUAGEM',
@@ -1561,40 +1727,30 @@ export default function App() {
             notes: lessonData.notes || ''
           };
 
-          // Automatically save AI lesson to lesson bank as well
-          const savedAiLesson: SavedLesson = {
-            id: `ai-lesson-${crypto.randomUUID()}`,
-            userId: activeUid,
-            name: lessonData.name || lessonData.theme || 'Aula Gerada por IA',
-            subject: newLesson.subject,
-            theme: newLesson.theme,
-            objectives: newLesson.objectives,
-            bnccCodes: newLesson.bnccCodes,
-            development: newLesson.development,
-            materials: newLesson.materials,
-            notes: newLesson.notes,
-            createdAt: new Date().toISOString()
+          // A aula cai no DIA EM EDIÇÃO (não sempre na segunda-feira).
+          // Só entra no planejamento em memória (rascunho local): não salva
+          // cópia no Banco de Aulas nem na nuvem — "Salvar no Banco" e
+          // "Salvar" continuam sendo ações explícitas da professora.
+          const dayKey = resolveAiLessonDayKey();
+          const currentDayObj = currentPlanning.days[dayKey];
+          const updatedDay = {
+            ...currentDayObj,
+            lessons: [...(currentDayObj.lessons || []), newLesson]
           };
-          await handleSaveLesson(savedAiLesson);
-
-          if (currentPlanning) {
-            const dayKey = 'segunda';
-            const currentDayObj = currentPlanning.days[dayKey];
-            const updatedDay = {
-              ...currentDayObj,
-              lessons: [...(currentDayObj.lessons || []), newLesson]
-            };
-            const updatedPlanning = {
-              ...currentPlanning,
-              days: {
-                ...currentPlanning.days,
-                [dayKey]: updatedDay
-              },
-              updatedAt: new Date().toISOString()
-            };
-            await handleSavePlanningFirebase(updatedPlanning);
-          }
-          setActiveTab('novo-planejamento');
+          const updatedPlanning = {
+            ...currentPlanning,
+            days: {
+              ...currentPlanning.days,
+              [dayKey]: updatedDay
+            },
+            localVersion: nextLocalVersion(currentPlanning),
+            updatedAt: new Date().toISOString()
+          };
+          dirtyPlanningIdsRef.current.add(updatedPlanning.id);
+          currentPlanningRef.current = updatedPlanning;
+          setCurrentPlanning(updatedPlanning);
+          setPlannings(prev => prev.map(p => p.id === updatedPlanning.id ? updatedPlanning : p));
+          navigateToTab('novo-planejamento');
           setAiAssistantOpen(false);
         }}
       />

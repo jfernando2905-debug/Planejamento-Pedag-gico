@@ -1,8 +1,9 @@
 import React, { useRef } from 'react';
-import { X, Printer, FileDown, FileText, School, User, Calendar, MapPin, Eye } from 'lucide-react';
+import { X, School, User, Calendar, MapPin, Eye } from 'lucide-react';
 import { WeeklyPlanning, SchoolSettings } from '../types';
 import { formatIsoToBrDate } from '../lib/dateUtils';
 import { FormattedContent } from './FormattedContent';
+import { ExportButtons } from './ExportButtons';
 
 interface PlanningPreviewModalProps {
   isOpen: boolean;
@@ -98,39 +99,22 @@ export const PlanningPreviewModal: React.FC<PlanningPreviewModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Print Button */}
-            <button
-              onClick={handlePrint}
-              className="px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Imprimir</span>
-            </button>
-
-            {/* Export PDF */}
-            <button
-              onClick={onExportPdf}
-              disabled={isGeneratingPdf}
-              className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors"
-            >
-              <FileDown className="w-3.5 h-3.5" />
-              <span>{isGeneratingPdf ? 'Gerando...' : 'PDF'}</span>
-            </button>
-
-            {/* Export DOCX */}
-            <button
-              onClick={onExportDocx}
-              disabled={isGeneratingDocx}
-              className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors"
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>{isGeneratingDocx ? 'Gerando...' : 'DOCX'}</span>
-            </button>
+            {/* Exportar (PDF / Word) + Imprimir — componente único do app */}
+            <ExportButtons
+              onExportPdf={onExportPdf}
+              onExportDocx={onExportDocx}
+              onPrint={handlePrint}
+              isGeneratingPdf={isGeneratingPdf}
+              isGeneratingDocx={isGeneratingDocx}
+              idPrefix="preview"
+            />
 
             {/* Close */}
             <button
               onClick={onClose}
-              className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors"
+              aria-label="Fechar pré-visualização"
+              title="Fechar pré-visualização"
+              className="min-h-11 min-w-11 p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors flex items-center justify-center"
             >
               <X className="w-5 h-5" />
             </button>

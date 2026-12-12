@@ -1,18 +1,24 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Search, Gamepad2, Plus, Star, Trash2, Edit2, X } from 'lucide-react';
 import { Game } from '../types';
+import { loadUiValue, saveUiValue } from '../lib/uiState';
 import { auth } from '../lib/firebase';
+import { ConfirmModal } from './ConfirmModal';
+import { PrimaryButton } from './PrimaryButton';
 
 interface GameBankProps {
   games: Game[];
   onSaveGame: (game: Game) => void;
   onDeleteGame: (id: string) => void;
+  loading?: boolean;
 }
 
-export const GameBank: React.FC<GameBankProps> = ({ games = [], onSaveGame, onDeleteGame }) => {
-  const [searchTerm, setSearchTerm] = useState('');
+export const GameBank: React.FC<GameBankProps> = ({ games = [], onSaveGame, onDeleteGame, loading = false }) => {
+  const [searchTerm, setSearchTerm] = useState(() => loadUiValue('pp:game-bank:search', ''));
+  useEffect(() => { saveUiValue('pp:game-bank:search', searchTerm); }, [searchTerm]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingGame, setEditingGame] = useState<Game | null>(null);
+  const [itemToDelete, setItemToDelete] = useState<Game | null>(null);
 
   const [name, setName] = useState('');
   const [category, setCategory] = useState('Circuito Motor');
@@ -83,7 +89,7 @@ export const GameBank: React.FC<GameBankProps> = ({ games = [], onSaveGame, onDe
 
         <button
           onClick={() => openModal()}
-          className="px-4 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md"
+          className="min-h-11 px-4 py-2.5 rounded-xl bg-indigo-600 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md"
         >
           <Plus className="w-4 h-4" />
           <span>Nova Brincadeira</span>
@@ -101,6 +107,15 @@ export const GameBank: React.FC<GameBankProps> = ({ games = [], onSaveGame, onDe
         />
       </div>
 
+      {loading ? (
+<div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm animate-pulse">
+          Carregando…
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm">
+          Nenhuma brincadeira encontrada no banco.
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
         {filtered.map(g => (
           <div key={g.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3 flex flex-col justify-between">
@@ -115,19 +130,31 @@ export const GameBank: React.FC<GameBankProps> = ({ games = [], onSaveGame, onDe
             </div>
 
             <div className="pt-2 border-t flex justify-end gap-1">
-              <button onClick={() => openModal(g)} className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"><Edit2 className="w-4 h-4" /></button>
-              <button onClick={() => onDeleteGame(g.id)} className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg"><Trash2 className="w-4 h-4" /></button>
+              <button onClick={() => openModal(g)} aria-label="Editar brincadeira" className="min-h-11 min-w-11 p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg flex items-center justify-center"><Edit2 className="w-4 h-4" /></button>
+              <button onClick={() => setItemToDelete(g)} aria-label="Excluir brincadeira" className="min-h-11 min-w-11 p-1.5 text-slate-400 hover:text-red-600 rounded-lg flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
             </div>
           </div>
         ))}
       </div>
+      )}
+
+      <ConfirmModal
+        isOpen={!!itemToDelete}
+        title="Excluir Brincadeira"
+        message={itemToDelete ? <>Tem certeza de que deseja excluir a brincadeira <strong>"{itemToDelete.name}"</strong> do banco?</> : ''}
+        onCancel={() => setItemToDelete(null)}
+        onConfirm={() => {
+          if (itemToDelete) onDeleteGame(itemToDelete.id);
+          setItemToDelete(null);
+        }}
+      />
 
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
           <div className="bg-white dark:bg-slate-900 border rounded-2xl p-5 max-w-lg w-full space-y-4">
             <div className="flex justify-between font-bold text-base">
               <span>{editingGame ? 'Editar Brincadeira' : 'Cadastrar Brincadeira'}</span>
-              <button onClick={() => setIsModalOpen(false)}>✕</button>
+              <button onClick={() => setIsModalOpen(false)} aria-label="Fechar" className="min-h-11 min-w-11 flex items-center justify-center">✕</button>
             </div>
 
             <form onSubmit={handleSave} className="space-y-3 text-xs">
@@ -139,8 +166,8 @@ export const GameBank: React.FC<GameBankProps> = ({ games = [], onSaveGame, onDe
               <textarea value={objectives} onChange={e => setObjectives(e.target.value)} placeholder="Objetivos pedagógicos" rows={2} className="w-full p-2.5 border rounded-xl" />
 
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 font-semibold">Cancelar</button>
-                <button type="submit" className="px-5 py-2 font-semibold bg-indigo-600 text-white rounded-xl">Salvar</button>
+                <button type="button" onClick={() => setIsModalOpen(false)} className="min-h-11 px-4 py-2 font-semibold">Cancelar</button>
+                <PrimaryButton type="submit">Salvar</PrimaryButton>
               </div>
             </form>
           </div>

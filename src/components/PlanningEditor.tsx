@@ -1,20 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Save, 
-  FileDown, 
-  FileText, 
   Plus, 
   Trash2, 
   Copy, 
   ArrowUp, 
   ArrowDown, 
+  ChevronUp,
+  ChevronDown,
   Clock, 
   BookOpen, 
   Sparkles, 
   FileCheck, 
   CheckCircle2, 
-  ChevronDown, 
-  ChevronUp,
   Tag,
   Boxes,
   ExternalLink,
@@ -60,9 +58,13 @@ import { RoutinePresetModal } from './RoutinePresetModal';
 import { isStoryRoutine, extractStoryTitleFromRoutine, findDuplicateStory } from '../lib/storyUtils';
 import { generatePlanningPDF } from '../lib/pdfExport';
 import { generatePlanningDOCX } from '../lib/docxExport';
+import { ExportButtons } from './ExportButtons';
+import { ItemMenu } from './ItemMenu';
+import { PrimaryButton } from './PrimaryButton';
 import { DEFAULT_MATERIALS } from '../data/materialsData';
 import type { PersistenceState, PlanningConflict, PlanningSaveResult } from '../lib/planningPersistence';
 import { mergeWeeklyPlannings } from '../lib/planningPersistence';
+import { loadUiValue, saveUiValue } from '../lib/uiState';
 
 interface PlanningEditorProps {
   currentPlanning: WeeklyPlanning;
@@ -73,7 +75,6 @@ interface PlanningEditorProps {
   persistenceState?: PersistenceState;
   persistenceMessage?: string;
   settings: SchoolSettings | null;
-  onOpenAiAssistant: () => void;
   savedLessons: SavedLesson[];
   onSaveLessonToBank?: (lesson: SavedLesson) => void;
   stories?: Story[];
@@ -81,10 +82,18 @@ interface PlanningEditorProps {
   bibleLessons?: BibleLesson[];
   onClose?: () => void;
   onDiscardChanges?: () => void;
+  // Item 3: dia ativo controlado pelo App (não zera ao trocar de aba);
+  // guarda de "Novo Planejamento" (reusa o modal de alterações não salvas).
+  activeDayKey: DayKey;
+  onActiveDayChange: (day: DayKey) => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  newPlanningGuardRequest?: { id: number } | null;
+  onNewPlanningGuardConsumed?: () => void;
+  onConfirmNewPlanning?: () => void;
 }
 
 const DAYS_KEYS = ['segunda', 'terca', 'quarta', 'quinta', 'sexta'] as const;
-type DayKey = typeof DAYS_KEYS[number];
+export type DayKey = typeof DAYS_KEYS[number];
 
 const DAY_LABELS: Record<DayKey, string> = {
   segunda: 'Segunda-feira',
@@ -107,6 +116,21 @@ const SUBJECT_OPTIONS = [
   'EDUCAÇÃO FÍSICA'
 ];
 
+// Item 2 (Top 5): resumo em texto puro de conteúdo rico (HTML) para exibir
+// no cabeçalho de um bloco recolhido, sem esconder que há conteúdo.
+function stripHtmlToText(html: string): string {
+  return (html || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function truncateText(text: string, max: number): string {
+  const t = (text || '').trim();
+  return t.length > max ? `${t.slice(0, max).trimEnd()}…` : t;
+}
+
 // Helper to extract clean content signature for detecting unsaved user changes,
 // ignoring volatile metadata/timestamps like createdAt and updatedAt
 function getPlanningComparisonSignature(planning: WeeklyPlanning | null | undefined): string {
@@ -125,6 +149,7 @@ function getPlanningComparisonSignature(planning: WeeklyPlanning | null | undefi
     project: planning.project || '',
     bookWorked: planning.bookWorked || '',
     generalNotes: planning.generalNotes || '',
+    aiDraft: planning.aiDraft || false,
     days: planning.days || {}
   });
 }
@@ -135,18 +160,22 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   onSaveFirebase,
   onAcceptRemotePlanning,
   settings,
-  onOpenAiAssistant,
   savedLessons,
   onSaveLessonToBank,
   stories = [],
   onSaveStoryToBank,
   bibleLessons = [],
   onClose,
-  onDiscardChanges
+  onDiscardChanges,
+  activeDayKey,
+  onActiveDayChange,
+  onDirtyChange,
+  newPlanningGuardRequest,
+  onNewPlanningGuardConsumed,
+  onConfirmNewPlanning
   ,persistenceState = 'idle'
   ,persistenceMessage = ''
 }) => {
-  const [activeDayKey, setActiveDayKey] = useState<DayKey>('segunda');
   const [bnccModalOpen, setBnccModalOpen] = useState(false);
   const [bnccModalTarget, setBnccModalTarget] = useState<{
     type: 'routine' | 'lesson';
@@ -184,8 +213,10 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   
   // Toast & Import Modal states
   const [toastMessage, setToastMessage] = useState<string>('');
-  const [importSearchTerm, setImportSearchTerm] = useState<string>('');
-  const [importSubjectFilter, setImportSubjectFilter] = useState<string>('todos');
+  const [importSearchTerm, setImportSearchTerm] = useState<string>(() => loadUiValue('pp:editor:import-search', ''));
+  const [importSubjectFilter, setImportSubjectFilter] = useState<string>(() => loadUiValue('pp:editor:import-subject', 'todos'));
+  useEffect(() => { saveUiValue('pp:editor:import-search', importSearchTerm); }, [importSearchTerm]);
+  useEffect(() => { saveUiValue('pp:editor:import-subject', importSubjectFilter); }, [importSubjectFilter]);
   const [importPreviewLesson, setImportPreviewLesson] = useState<SavedLesson | null>(null);
 
   // Block AI Assistant States
@@ -193,9 +224,44 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   const [blockAiModalLesson, setBlockAiModalLesson] = useState<Lesson | null>(null);
   const [blockAiPrompt, setBlockAiPrompt] = useState<string>('');
   const [isGeneratingBlockLesson, setIsGeneratingBlockLesson] = useState<boolean>(false);
+  // Prévia da aula gerada por IA para o bloco: nada é aplicado sem conferir.
+  const [blockAiPreview, setBlockAiPreview] = useState<Lesson | null>(null);
+  // Confirmação de substituição quando o bloco já tem conteúdo.
+  const [blockAiConfirmOverwrite, setBlockAiConfirmOverwrite] = useState<boolean>(false);
+
+  const closeBlockAiModal = () => {
+    setBlockAiModalLesson(null);
+    setBlockAiPrompt('');
+    setBlockAiPreview(null);
+    setBlockAiConfirmOverwrite(false);
+  };
+
+  // O bloco já tem conteúdo que seria substituído pela aula gerada?
+  const blockAiTargetHasContent = (lesson: Lesson | null): boolean => {
+    if (!lesson) return false;
+    return Boolean(
+      lesson.objectives?.trim() ||
+      lesson.development?.trim() ||
+      (lesson.materials?.length || 0) > 0
+    );
+  };
 
   // Retractable Title Model Preset State
   const [expandedTitleItemId, setExpandedTitleItemId] = useState<string | null>(null);
+
+  // Item 2 (Top 5): altura da barra de ações (varia no celular, pois os
+  // botões quebram linha) para posicionar as abas de dia logo abaixo dela.
+  const actionBarRef = useRef<HTMLDivElement | null>(null);
+  const [actionBarHeight, setActionBarHeight] = useState(0);
+  useEffect(() => {
+    const el = actionBarRef.current;
+    if (!el) return;
+    const update = () => setActionBarHeight(el.getBoundingClientRect().height);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // AI Handler for individual Routine Block
   const handleGenerateRoutineWithAi = async (routineItem: RoutineItem) => {
@@ -262,39 +328,54 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
         notes: aiLesson.observacoes || blockAiModalLesson.notes
       };
 
-      const currentDayObj = currentPlanning.days[activeDayKey];
-      const updatedLessons = currentDayObj.lessons.map(l => l.id === updatedLesson.id ? updatedLesson : l);
-      updateDayField({
-        ...currentDayObj,
-        lessons: updatedLessons
-      });
-
-      // Save to lesson bank as well
-      if (onSaveLessonToBank) {
-        onSaveLessonToBank({
-          id: `ai-block-${crypto.randomUUID()}`,
-          userId: auth.currentUser?.uid || currentPlanning.userId || '',
-          name: updatedLesson.theme || updatedLesson.subject,
-          subject: updatedLesson.subject,
-          theme: updatedLesson.theme,
-          objectives: updatedLesson.objectives,
-          bnccCodes: updatedLesson.bnccCodes,
-          development: updatedLesson.development,
-          materials: updatedLesson.materials,
-          notes: updatedLesson.notes,
-          createdAt: new Date().toISOString()
-        });
-      }
-
-      setToastMessage(`Aula das ${updatedLesson.time} gerada com IA e preenchida!`);
-      setTimeout(() => setToastMessage(''), 3500);
-      setBlockAiModalLesson(null);
-      setBlockAiPrompt('');
+      // Mostra a PRÉVIA para a professora conferir antes de aplicar. Nada é
+      // sobrescrito e nada vai para o Banco de Aulas sozinho: aplicar e
+      // "Salvar no Banco" são ações explícitas na prévia.
+      setBlockAiPreview(updatedLesson);
+      setBlockAiConfirmOverwrite(false);
     } catch (err: any) {
       alert(err?.message || 'Falha ao gerar conteúdo da aula com IA');
     } finally {
       setIsGeneratingBlockLesson(false);
     }
+  };
+
+  // Aplica a aula da prévia no bloco (após conferir; com confirmação extra
+  // quando o bloco já tinha conteúdo).
+  const handleApplyBlockAiPreview = () => {
+    if (!blockAiPreview || !blockAiModalLesson) return;
+    if (blockAiTargetHasContent(blockAiModalLesson) && !blockAiConfirmOverwrite) return;
+
+    const currentDayObj = currentPlanning.days[activeDayKey];
+    const updatedLessons = currentDayObj.lessons.map(l => l.id === blockAiPreview.id ? blockAiPreview : l);
+    updateDayField({
+      ...currentDayObj,
+      lessons: updatedLessons
+    });
+
+    setToastMessage(`Aula das ${blockAiPreview.time} gerada com IA e preenchida!`);
+    setTimeout(() => setToastMessage(''), 3500);
+    closeBlockAiModal();
+  };
+
+  // "Salvar no Banco" explícito a partir da prévia da aula gerada por IA.
+  const handleSaveBlockAiPreviewToBank = () => {
+    if (!blockAiPreview || !onSaveLessonToBank) return;
+    onSaveLessonToBank({
+      id: `ai-block-${crypto.randomUUID()}`,
+      userId: auth.currentUser?.uid || currentPlanning.userId || '',
+      name: blockAiPreview.theme || blockAiPreview.subject,
+      subject: blockAiPreview.subject,
+      theme: blockAiPreview.theme,
+      objectives: blockAiPreview.objectives,
+      bnccCodes: blockAiPreview.bnccCodes,
+      development: blockAiPreview.development,
+      materials: blockAiPreview.materials,
+      notes: blockAiPreview.notes,
+      createdAt: new Date().toISOString()
+    });
+    setToastMessage(`Aula "${blockAiPreview.theme || blockAiPreview.subject}" salva no Banco de Aulas!`);
+    setTimeout(() => setToastMessage(''), 3500);
   };
 
   // Export lesson from planning to Bank
@@ -330,6 +411,23 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
 
   const isDirty = getPlanningComparisonSignature(currentPlanning) !== lastSavedSnapshot;
 
+  // Item 3: o App precisa saber se há edição suja para guardar o
+  // "Novo Planejamento" (a proteção vive no modal abaixo).
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  // Item 3: pedido do App para abrir o modal de alterações não salvas
+  // antes de criar um novo planejamento; a ação pendente é resolvida
+  // nos botões do modal ("Salvar e Sair" / "Sair sem Salvar").
+  const [pendingGuardAction, setPendingGuardAction] = useState<'new-planning' | null>(null);
+  useEffect(() => {
+    if (!newPlanningGuardRequest) return;
+    setPendingGuardAction('new-planning');
+    setUnsavedModalOpen(true);
+    onNewPlanningGuardConsumed?.();
+  }, [newPlanningGuardRequest, onNewPlanningGuardConsumed]);
+
   const handleSave = async (): Promise<boolean> => {
     if (!auth.currentUser?.uid) {
       alert('Você precisa estar autenticado para salvar planejamentos.');
@@ -350,8 +448,15 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
         alert(`Erro ao salvar no Firebase: ${res.error}`);
         return false;
       } else {
-        // Mark as clean only after Firestore confirms successful save
-        setLastSavedSnapshot(getPlanningComparisonSignature(currentPlanning));
+        // Mark as clean only after Firestore confirms successful save.
+        // Um rascunho gerado pela IA deixa de pedir a conferência de datas.
+        const savedPlanning = currentPlanning.aiDraft
+          ? { ...currentPlanning, aiDraft: false }
+          : currentPlanning;
+        if (currentPlanning.aiDraft) {
+          onChangePlanning(savedPlanning);
+        }
+        setLastSavedSnapshot(getPlanningComparisonSignature(savedPlanning));
         setSaveStatus('Salvo na nuvem');
         setToastMessage('Planejamento salvo e sincronizado na nuvem!');
         setTimeout(() => setToastMessage(''), 3500);
@@ -363,6 +468,14 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
       alert(e?.message || 'Erro ao persistir no Firebase');
       return false;
     }
+  };
+
+  // A professora conferiu as datas do rascunho gerado pela IA: o aviso some.
+  // (A flag também é limpa automaticamente ao salvar — ver handleSave.)
+  const dismissAiDraftNotice = () => {
+    const next = { ...currentPlanning, aiDraft: false };
+    onChangePlanning(next);
+    setLastSavedSnapshot(getPlanningComparisonSignature(next));
   };
 
   // C4: conflict resolution. "Manter a minha" re-saves on top of the fresh
@@ -718,6 +831,54 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
     }
   }, [isDirty]);
 
+  // Item 3: com um modal do editor aberto, Voltar fecha o modal em vez de
+  // sair da tela. A tela de conflito de salvamento NÃO entra aqui: ela
+  // exige uma decisão explícita e não pode ser descartada com Voltar.
+  const closeTopEditorModalRef = useRef<() => boolean>(() => false);
+  useEffect(() => {
+    closeTopEditorModalRef.current = () => {
+      if (unsavedModalOpen) { setUnsavedModalOpen(false); setPendingGuardAction(null); return true; }
+      if (pendingDelete) { setPendingDelete(null); return true; }
+      if (saveStoryTarget) { setSaveStoryTarget(null); return true; }
+      if (routinePresetTarget) { setRoutinePresetTarget(null); return true; }
+      if (storySelectorTarget) { setStorySelectorTarget(null); return true; }
+      if (bibleSelectorTarget) { setBibleSelectorTarget(null); return true; }
+      if (blockAiModalLesson) { setBlockAiModalLesson(null); return true; }
+      if (showImportLessonModal) { setShowImportLessonModal(false); return true; }
+      if (previewModalOpen) { setPreviewModalOpen(false); return true; }
+      if (weeklyBnccSummaryOpen) { setWeeklyBnccSummaryOpen(false); return true; }
+      if (bnccModalOpen) { setBnccModalOpen(false); setBnccModalTarget(null); return true; }
+      return false;
+    };
+  });
+  const anyEditorModalOpen =
+    unsavedModalOpen || !!pendingDelete || !!saveStoryTarget || !!routinePresetTarget ||
+    !!storySelectorTarget || !!bibleSelectorTarget || !!blockAiModalLesson ||
+    showImportLessonModal || previewModalOpen || weeklyBnccSummaryOpen || bnccModalOpen;
+  const editorModalPushedRef = useRef(false);
+  useEffect(() => {
+    if (anyEditorModalOpen && !editorModalPushedRef.current) {
+      try {
+        window.history.pushState({ editorModal: true }, '', window.location.href);
+      } catch {
+        // Histórico indisponível — o modal continua abrindo normalmente.
+      }
+      editorModalPushedRef.current = true;
+    } else if (!anyEditorModalOpen) {
+      editorModalPushedRef.current = false;
+    }
+  }, [anyEditorModalOpen]);
+  useEffect(() => {
+    const onPopStateCloseEditorModal = () => {
+      if (editorModalPushedRef.current) {
+        editorModalPushedRef.current = false;
+        closeTopEditorModalRef.current();
+      }
+    };
+    window.addEventListener('popstate', onPopStateCloseEditorModal);
+    return () => window.removeEventListener('popstate', onPopStateCloseEditorModal);
+  }, []);
+
   // Fill default 13:00 - 17:15 school routine for active day
   // M8: never overwrites a filled routine — only the missing time slots are
   // added. A day that already has every default slot is left untouched.
@@ -802,6 +963,20 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
     lessons: []
   };
 
+  // Item 2 (Top 5): blocos recolhíveis (estado local, não persiste). O mapa
+  // guarda só as escolhas explícitas do usuário; sem escolha, o padrão é
+  // recolher quando o dia tem muitos itens (> 4 entre rotina + aulas) e
+  // expandir quando tem poucos — o bloco em edição sempre expande (onFocus
+  // nos campos do cabeçalho e ao criar um item novo).
+  const [collapsedRoutineIds, setCollapsedRoutineIds] = useState<Record<string, boolean>>({});
+  const [collapsedLessonIds, setCollapsedLessonIds] = useState<Record<string, boolean>>({});
+  const dayItemCount = (currentDay.routine?.length || 0) + (currentDay.lessons?.length || 0);
+  const collapseByDefault = dayItemCount > 4;
+  const isRoutineCollapsed = (id: string) => collapsedRoutineIds[id] ?? collapseByDefault;
+  const isLessonCollapsed = (id: string) => collapsedLessonIds[id] ?? collapseByDefault;
+  const expandRoutine = (id: string) => setCollapsedRoutineIds((prev) => ({ ...prev, [id]: false }));
+  const expandLesson = (id: string) => setCollapsedLessonIds((prev) => ({ ...prev, [id]: false }));
+
   const updateDayField = (updatedDay: DayPlanning) => {
     onChangePlanning({
       ...currentPlanning,
@@ -826,6 +1001,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
       ...currentDay,
       routine: [...currentDay.routine, newItem]
     });
+    // Item 2: o bloco novo nasce expandido (é o bloco em edição).
+    expandRoutine(newItem.id);
   };
 
   const handleUpdateRoutine = (id: string, field: keyof RoutineItem, value: any) => {
@@ -893,6 +1070,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
       ...currentDay,
       lessons: [...lessonsList, newLesson]
     });
+    // Item 2: o bloco novo nasce expandido (é o bloco em edição).
+    expandLesson(newLesson.id);
   };
 
   const handleUpdateLesson = (id: string, field: keyof Lesson, value: any) => {
@@ -1028,9 +1207,13 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   return (
     <div className="space-y-6 pb-16 animate-in fade-in duration-300">
       
-      {/* Top Action Bar - Clean Non-Sticky Header Card */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm mb-6 transition-all flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+      {/* Top Action Bar - Item 2 (Top 5): fixa no topo ao rolar (sticky), com
+          fundo opaco e sombra; botões compactos com rótulos curtos no celular. */}
+      <div
+        ref={actionBarRef}
+        className="sticky top-0 z-40 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-3 sm:p-4 shadow-md mb-6 transition-all flex flex-wrap items-center justify-between gap-3"
+      >
+        <div className="flex items-center gap-3 min-w-0">
           {onClose && (
             <button
               id="planning-close-btn"
@@ -1046,8 +1229,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
           <div className="w-9 h-9 rounded-xl bg-blue-100 text-blue-700 dark:bg-blue-900/60 dark:text-blue-300 flex items-center justify-center font-bold shrink-0">
             <BookOpen className="w-5 h-5" />
           </div>
-          <div>
-            <h1 className="text-base font-bold text-slate-900 dark:text-white leading-tight">
+          <div className="min-w-0">
+            <h1 className="text-base font-bold text-slate-900 dark:text-white leading-tight truncate">
               {currentPlanning.schoolName || settings?.schoolName ? `${currentPlanning.schoolName || settings?.schoolName} • ` : ''}
               {currentPlanning.className || 'Nova Turma'} – {currentPlanning.week || 'Semana'}
             </h1>
@@ -1087,7 +1270,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             title="Ver cobertura e distribuição dos campos de experiências e direitos da BNCC na semana"
           >
             <BarChart3 className="w-4 h-4" />
-            <span>Cobertura BNCC</span>
+            <span className="hidden sm:inline">Cobertura BNCC</span>
+            <span className="sm:hidden">BNCC</span>
           </button>
 
           {/* Visualizar Impressão */}
@@ -1097,58 +1281,55 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             className="min-h-11 px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
           >
             <Eye className="w-4 h-4" />
-            <span>Visualizar Impressão</span>
+            <span className="hidden sm:inline">Visualizar Impressão</span>
+            <span className="sm:hidden">Visualizar</span>
           </button>
 
-          {/* Export PDF */}
-          <button
-            id="planning-export-pdf-btn"
-            onClick={handleExportPdf}
-            disabled={isGeneratingPdf}
-            className="min-h-11 px-3 py-2 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
-          >
-            <FileDown className="w-4 h-4" />
-            <span>{isGeneratingPdf ? 'Gerando PDF...' : 'Gerar PDF'}</span>
-          </button>
+          {/* Exportar (PDF / Word) + Imprimir — componente único do app */}
+          <ExportButtons
+            onExportPdf={handleExportPdf}
+            onExportDocx={handleExportDocx}
+            onPrint={() => setPreviewModalOpen(true)}
+            isGeneratingPdf={isGeneratingPdf}
+            isGeneratingDocx={isGeneratingDocx}
+            idPrefix="planning-export"
+          />
 
-          {/* Export DOCX */}
-          <button
-            id="planning-export-docx-btn"
-            onClick={handleExportDocx}
-            disabled={isGeneratingDocx}
-            className="min-h-11 px-3 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 shadow-sm transition-colors"
-          >
-            <FileText className="w-4 h-4" />
-            <span>{isGeneratingDocx ? 'Gerando Word...' : 'Gerar Word (DOCX)'}</span>
-          </button>
-
-          {/* Save Button */}
-          <button
+          {/* Save Button — um só "Salvar" no app (estilo primário) */}
+          <PrimaryButton
             id="planning-save-firebase-btn"
             onClick={handleSave}
-            className="min-h-11 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-md shadow-emerald-500/20 transition-all"
           >
             <Save className="w-4 h-4" />
             <span>{persistenceState === 'saving' ? 'Salvando...' : 'Salvar'}</span>
-          </button>
+          </PrimaryButton>
           {(persistenceState === 'error' || persistenceState === 'offline/pending') && (
             <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 max-w-56">{persistenceMessage || 'Rascunho local preservado'}</span>
           )}
-
-          {/* Close/Exit Button */}
-          {onClose && (
-            <button
-              id="planning-exit-btn"
-              onClick={handleCloseEditor}
-              className="min-h-11 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center gap-1.5 transition-colors"
-              title="Fechar Edição"
-            >
-              <X className="w-4 h-4" />
-              <span>Fechar</span>
-            </button>
-          )}
         </div>
       </div>
+
+      {/* Aviso do rascunho gerado pela IA: conferir as datas antes de salvar */}
+      {currentPlanning.aiDraft && (
+        <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-2xl p-4 shadow-sm mb-6 flex flex-wrap items-start gap-3">
+          <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-52">
+            <p className="text-sm font-bold text-amber-800 dark:text-amber-200">
+              Rascunho gerado pela IA — confira as datas antes de salvar
+            </p>
+            <p className="text-xs text-amber-700 dark:text-amber-300 mt-1">
+              Este planejamento ainda <strong>não foi salvo na nuvem</strong>. As datas de segunda a sexta foram calculadas a partir da data inicial informada na IA — confira cada dia no campo de data abaixo e atualize se necessário. Só toque em <strong>Salvar</strong> depois de conferir.
+            </p>
+          </div>
+          <button
+            id="ai-draft-dates-checked-btn"
+            onClick={dismissAiDraftNotice}
+            className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs shadow-sm transition-colors shrink-0"
+          >
+            Já conferi as datas
+          </button>
+        </div>
+      )}
 
       {/* General Information Header Form */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-4">
@@ -1162,7 +1343,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             id="planning-auto-recalculate-dates-btn"
             type="button"
             onClick={() => handleAutoRecalculateDates()}
-            className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs"
+            className="min-h-11 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-bold text-xs flex items-center gap-1.5 transition-all shadow-xs"
             title="Calcular e preencher automaticamente as datas de Segunda a Sexta no cabeçalho e nos dias da semana"
           >
             <RefreshCw className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
@@ -1316,7 +1497,12 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
 
       {/* Days Tabs (Segunda a Sexta) */}
       <div className="space-y-4">
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 bg-slate-200 dark:bg-slate-800 rounded-2xl">
+        {/* Item 2 (Top 5): abas fixas logo abaixo da barra de ações ao rolar.
+            O `top` usa a altura medida da barra, que varia no celular. */}
+        <div
+          className="sticky z-30 flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 bg-slate-200 dark:bg-slate-800 rounded-2xl shadow-sm"
+          style={actionBarHeight ? { top: actionBarHeight } : undefined}
+        >
           {DAYS_KEYS.map((key) => {
             const dayObj = currentPlanning.days[key];
             const isActive = activeDayKey === key;
@@ -1327,8 +1513,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
               <button
                 key={key}
                 id={`day-tab-${key}`}
-                onClick={() => setActiveDayKey(key)}
-                className={`flex-1 min-w-[130px] py-2.5 px-3 rounded-xl font-bold text-xs sm:text-sm transition-all text-center flex flex-col items-center justify-center gap-0.5 ${
+                onClick={() => onActiveDayChange(key)}
+                className={`flex-1 min-w-[130px] min-h-11 py-2.5 px-3 rounded-xl font-bold text-xs sm:text-sm transition-all text-center flex flex-col items-center justify-center gap-0.5 ${
                   isActive
                     ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-md'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
@@ -1374,7 +1560,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
               <button
                 id="import-from-bank-btn"
                 onClick={() => setShowImportLessonModal(true)}
-                className="px-3 py-1.5 rounded-xl bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-semibold hover:bg-purple-200 transition-colors flex items-center gap-1.5"
+                className="min-h-11 px-3 py-1.5 rounded-xl bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-semibold hover:bg-purple-200 transition-colors flex items-center gap-1.5"
               >
                 <Layers className="w-3.5 h-3.5" />
                 <span>Usar Aula do Banco</span>
@@ -1399,7 +1585,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 <button
                   id="fill-default-routine-btn"
                   onClick={() => handleFillDefaultRoutine(activeDayKey)}
-                  className="px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 font-semibold text-xs flex items-center gap-1.5 transition-colors border border-blue-200 dark:border-blue-800"
+                  className="min-h-11 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 font-semibold text-xs flex items-center gap-1.5 transition-colors border border-blue-200 dark:border-blue-800"
                   title="Preencher com os horários e rotinas padrão da escola"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
@@ -1409,11 +1595,36 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 <button
                   id="add-routine-item-btn"
                   onClick={handleAddRoutine}
-                  className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 font-semibold text-xs flex items-center gap-1 transition-colors"
+                  className="min-h-11 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 font-semibold text-xs flex items-center gap-1 transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Adicionar Item</span>
                 </button>
+
+                {/* Item 2 (Top 5): recolher/expandir todos os blocos de rotina */}
+                {currentDay.routine.length > 1 && (
+                  currentDay.routine.some((r) => !isRoutineCollapsed(r.id)) ? (
+                    <button
+                      type="button"
+                      onClick={() => setCollapsedRoutineIds((prev) => { const next = { ...prev }; currentDay.routine.forEach((r) => { next[r.id] = true; }); return next; })}
+                      className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 font-semibold text-xs flex items-center gap-1 transition-colors"
+                      title="Recolher todos os blocos de rotina"
+                    >
+                      <ChevronUp className="w-3.5 h-3.5" />
+                      <span>Recolher tudo</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setCollapsedRoutineIds((prev) => { const next = { ...prev }; currentDay.routine.forEach((r) => { next[r.id] = false; }); return next; })}
+                      className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 font-semibold text-xs flex items-center gap-1 transition-colors"
+                      title="Expandir todos os blocos de rotina"
+                    >
+                      <ChevronDown className="w-3.5 h-3.5" />
+                      <span>Expandir tudo</span>
+                    </button>
+                  )
+                )}
               </div>
             </div>
 
@@ -1422,7 +1633,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 <p>Nenhum item de rotina cadastrado para este dia.</p>
                 <button
                   onClick={() => handleFillDefaultRoutine(activeDayKey)}
-                  className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs inline-flex items-center gap-2 shadow-sm transition-all"
+                  className="min-h-11 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs inline-flex items-center gap-2 shadow-sm transition-all"
                 >
                   <RefreshCw className="w-4 h-4" />
                   <span>Carregar Rotina e Horários Padrão (13:00 às 17:15)</span>
@@ -1443,6 +1654,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                           type="text"
                           value={item.time}
                           onChange={(e) => handleUpdateRoutine(item.id, 'time', e.target.value)}
+                          onFocus={() => expandRoutine(item.id)}
                           placeholder="13:00 – 13:20"
                           className="w-28 sm:w-32 px-2.5 py-1.5 text-xs font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 focus:ring-2 focus:ring-blue-500 outline-none shrink-0"
                         />
@@ -1453,61 +1665,94 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                             type="text"
                             value={item.title}
                             onChange={(e) => handleUpdateRoutine(item.id, 'title', e.target.value)}
+                            onFocus={() => expandRoutine(item.id)}
                             placeholder="Título ex: ROTINA / CONTAÇÃO DE HISTÓRIA"
                             className="w-full px-2.5 py-1.5 text-xs font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
                           />
-
-                          {/* Retractable Blue "Modelos de Título" Button */}
-                          <button
-                            type="button"
-                            onClick={() => setExpandedTitleItemId(expandedTitleItemId === item.id ? null : item.id)}
-                            className="px-2.5 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-bold text-[11px] flex items-center gap-1 transition-colors shrink-0 shadow-xs"
-                            title="Modelos de Título"
-                          >
-                            <ListChecks className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                            <span className="hidden sm:inline">Modelos de Título</span>
-                            <span className="sm:hidden">Modelos</span>
-                            {expandedTitleItemId === item.id ? (
-                              <ChevronUp className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 ml-0.5" />
-                            ) : (
-                              <ChevronDown className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 ml-0.5" />
-                            )}
-                          </button>
                         </div>
                       </div>
 
-                      {/* Reordering & Action Controls */}
+                      {/* Ações do item: só menu "⋯" + excluir (o resto vai para o menu).
+                          A ação de expandir/editar do card é o recolher/expandir da frente do item 2. */}
                       <div className="flex items-center gap-1 text-slate-400 shrink-0">
+                        {/* Item 2 (Top 5): recolher/expandir este bloco */}
                         <button
                           type="button"
-                          onClick={() => handleMoveRoutine(idx, 'up')}
-                          disabled={idx === 0}
-                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
-                          title="Mover para cima"
-                          aria-label="Mover para cima"
+                          onClick={() => setCollapsedRoutineIds((prev) => ({ ...prev, [item.id]: !isRoutineCollapsed(item.id) }))}
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500"
+                          title={isRoutineCollapsed(item.id) ? 'Expandir bloco' : 'Recolher bloco'}
+                          aria-label={isRoutineCollapsed(item.id) ? 'Expandir bloco' : 'Recolher bloco'}
+                          aria-expanded={!isRoutineCollapsed(item.id)}
                         >
-                          <ArrowUp className="w-3.5 h-3.5" />
+                          {isRoutineCollapsed(item.id) ? (
+                            <ChevronDown className="w-4 h-4" />
+                          ) : (
+                            <ChevronUp className="w-4 h-4" />
+                          )}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleMoveRoutine(idx, 'down')}
-                          disabled={idx === currentDay.routine.length - 1}
-                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-30"
-                          title="Mover para baixo"
-                          aria-label="Mover para baixo"
-                        >
-                          <ArrowDown className="w-3.5 h-3.5" />
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDuplicateRoutine(item)}
-                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-blue-600"
-                          title="Duplicar item"
-                          aria-label="Duplicar item"
-                        >
-                          <Copy className="w-3.5 h-3.5" />
-                        </button>
+                        <ItemMenu
+                          id={`routine-menu-${item.id}`}
+                          label={`Mais ações do item ${item.title || 'de rotina'}`}
+                          items={[
+                            {
+                              label: 'Mover para cima',
+                              icon: <ArrowUp className="w-4 h-4" />,
+                              onClick: () => handleMoveRoutine(idx, 'up'),
+                              disabled: idx === 0,
+                            },
+                            {
+                              label: 'Mover para baixo',
+                              icon: <ArrowDown className="w-4 h-4" />,
+                              onClick: () => handleMoveRoutine(idx, 'down'),
+                              disabled: idx === currentDay.routine.length - 1,
+                            },
+                            {
+                              label: 'Duplicar item',
+                              icon: <Copy className="w-4 h-4" />,
+                              onClick: () => handleDuplicateRoutine(item),
+                            },
+                            {
+                              label: 'Modelos de Título',
+                              icon: <ListChecks className="w-4 h-4" />,
+                              onClick: () => setExpandedTitleItemId(expandedTitleItemId === item.id ? null : item.id),
+                            },
+                            {
+                              label: 'Modelos de Descrição',
+                              icon: <Sparkles className="w-4 h-4" />,
+                              onClick: () => setRoutinePresetTarget({ routineId: item.id, mode: 'description', currentValue: item.description }),
+                            },
+                            {
+                              label: 'Escolher do Banco',
+                              icon: <BookMarked className="w-4 h-4" />,
+                              onClick: () => setStorySelectorTarget({ type: 'routine', id: item.id, targetTitle: `Rotina (${item.title || 'Contação de História'})` }),
+                              hidden: !isStoryRoutine(item.title),
+                            },
+                            {
+                              label: 'Adicionar ao Banco',
+                              icon: <FolderPlus className="w-4 h-4" />,
+                              onClick: () => handleOpenSaveStoryModal(item, false),
+                              hidden: !isStoryRoutine(item.title),
+                            },
+                            {
+                              label: 'Atualizar no Banco',
+                              icon: <RefreshCw className="w-4 h-4" />,
+                              onClick: () => handleOpenSaveStoryModal(item, true),
+                              hidden: !isStoryRoutine(item.title) || !(item.storyId || findDuplicateStory(stories, extractStoryTitleFromRoutine(item.title) || item.title)),
+                            },
+                            {
+                              label: 'Escolher Aula Bíblica',
+                              icon: <BookOpenCheck className="w-4 h-4" />,
+                              onClick: () => setBibleSelectorTarget({ type: 'routine', id: item.id, targetTitle: `Rotina (${item.title || 'Aula Bíblica'})` }),
+                              hidden: !/b(í|i)bli|devocional|religi/i.test(item.title),
+                            },
+                            {
+                              label: generatingRoutineId === item.id ? 'Gerando...' : 'Preencher com IA',
+                              icon: <Sparkles className="w-4 h-4" />,
+                              onClick: () => handleGenerateRoutineWithAi(item),
+                              disabled: generatingRoutineId === item.id,
+                            },
+                          ]}
+                        />
 
                         <button
                           type="button"
@@ -1521,6 +1766,45 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                       </div>
                     </div>
 
+                    {/* Item 2 (Top 5): resumo do bloco recolhido — horário e título
+                        já estão na linha acima; aqui vão a descrição e os
+                        indicadores de conteúdo, para nada ficar escondido. */}
+                    {isRoutineCollapsed(item.id) && (
+                      <button
+                        type="button"
+                        onClick={() => expandRoutine(item.id)}
+                        className="w-full text-left text-xs text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                        title="Toque para expandir e ver o conteúdo completo"
+                      >
+                        <span className="line-clamp-2">
+                          {stripHtmlToText(item.description || '')
+                            ? truncateText(stripHtmlToText(item.description || ''), 140)
+                            : 'Sem descrição — toque para expandir e preencher.'}
+                        </span>
+                        <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                          {(item.bnccCodes?.length || 0) > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200">
+                              {item.bnccCodes!.length} código(s) BNCC
+                            </span>
+                          )}
+                          {(item.images?.length || 0) > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                              {item.images!.length} foto(s)
+                            </span>
+                          )}
+                          {item.storyId && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/60 text-amber-800 dark:text-amber-200">
+                              História vinculada
+                            </span>
+                          )}
+                          <span className="text-blue-600 dark:text-blue-400">Expandir ↓</span>
+                        </span>
+                      </button>
+                    )}
+
+                    {/* Item 2 (Top 5): corpo do bloco só aparece expandido */}
+                    {!isRoutineCollapsed(item.id) && (
+                      <>
                     {/* Collapsible Panel for Title Models */}
                     {expandedTitleItemId === item.id && (
                       <div className="p-3 bg-blue-50/90 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded-xl space-y-2 animate-in fade-in duration-150">
@@ -1532,7 +1816,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                           <button
                             type="button"
                             onClick={() => setExpandedTitleItemId(null)}
-                            className="text-[10px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
+                            className="min-h-11 px-2 text-[10px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
                           >
                             Recolher ▲
                           </button>
@@ -1558,7 +1842,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                                 handleUpdateRoutine(item.id, 'title', titleOpt);
                                 setExpandedTitleItemId(null);
                               }}
-                              className={`px-2.5 py-1.5 rounded-lg text-left text-[11px] font-semibold border transition-all ${
+                              className={`min-h-11 px-2.5 py-1.5 rounded-lg text-left text-[11px] font-semibold border transition-all ${
                                 item.title === titleOpt
                                   ? 'bg-blue-600 text-white border-blue-600 font-bold'
                                   : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-blue-200 dark:border-blue-800/60 hover:bg-blue-100 dark:hover:bg-blue-900/60'
@@ -1575,7 +1859,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                               setRoutinePresetTarget({ routineId: item.id, mode: 'title', currentValue: item.title });
                               setExpandedTitleItemId(null);
                             }}
-                            className="text-[11px] font-bold text-blue-700 dark:text-blue-300 hover:underline flex items-center gap-1"
+                            className="min-h-11 px-2 text-[11px] font-bold text-blue-700 dark:text-blue-300 hover:underline flex items-center gap-1"
                           >
                             <span>Ver todos / Gerenciar títulos...</span>
                           </button>
@@ -1592,81 +1876,6 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         placeholder="- Higienização: Banheiro e água&#10;- Chamada e calendário&#10;- Devocional"
                         rows={2}
                       />
-
-                      {/* Bottom Toolbar: Green "Modelos de Descrição" Button on Left, alongside AI / Bank actions */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {/* Green "Modelos de Descrição" Button */}
-                          <button
-                            type="button"
-                            onClick={() => setRoutinePresetTarget({ routineId: item.id, mode: 'description', currentValue: item.description })}
-                            className="px-2.5 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 dark:hover:bg-emerald-900 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-bold text-[11px] flex items-center gap-1.5 transition-colors shadow-xs"
-                            title="Escolher modelo pré-configurado de descrição"
-                          >
-                            <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                            <span>Modelos de Descrição</span>
-                          </button>
-
-                          {isStoryRoutine(item.title) && (
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <button
-                                type="button"
-                                onClick={() => setStorySelectorTarget({ type: 'routine', id: item.id, targetTitle: `Rotina (${item.title || 'Contação de História'})` })}
-                                className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 font-bold text-[11px] flex items-center gap-1.5 border border-amber-500/30 transition-colors"
-                                title="Selecionar uma história do Banco de Histórias"
-                              >
-                                <BookMarked className="w-3.5 h-3.5 text-amber-500" />
-                                <span>Escolher do Banco</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => handleOpenSaveStoryModal(item, false)}
-                                className="px-2.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] flex items-center gap-1.5 shadow-xs transition-colors"
-                                title="Salvar esta história no Banco de Histórias"
-                              >
-                                <FolderPlus className="w-3.5 h-3.5" />
-                                <span>Adicionar ao Banco</span>
-                              </button>
-
-                              {(item.storyId || findDuplicateStory(stories, extractStoryTitleFromRoutine(item.title) || item.title)) && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenSaveStoryModal(item, true)}
-                                  className="px-2.5 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 dark:hover:bg-amber-900 text-amber-800 dark:text-amber-200 font-bold text-[11px] flex items-center gap-1.5 border border-amber-300 dark:border-amber-700 transition-colors"
-                                  title="Atualizar dados desta história no Banco de Histórias"
-                                >
-                                  <RefreshCw className="w-3.5 h-3.5 text-amber-600" />
-                                  <span>Atualizar no Banco</span>
-                                </button>
-                              )}
-                            </div>
-                          )}
-
-                          {/b(í|i)bli|devocional|religi/i.test(item.title) && (
-                            <button
-                              type="button"
-                              onClick={() => setBibleSelectorTarget({ type: 'routine', id: item.id, targetTitle: `Rotina (${item.title || 'Aula Bíblica'})` })}
-                              className="px-2.5 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-300 font-bold text-[11px] flex items-center gap-1.5 border border-indigo-500/30 transition-colors"
-                              title="Selecionar uma aula bíblica do Banco de Aulas Bíblicas"
-                            >
-                              <BookOpenCheck className="w-3.5 h-3.5 text-indigo-500" />
-                              <span>Escolher Aula Bíblica</span>
-                            </button>
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleGenerateRoutineWithAi(item)}
-                          disabled={generatingRoutineId === item.id}
-                          className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-[11px] flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-50"
-                          title="Usar Assistente de IA para gerar o conteúdo deste bloco de tempo"
-                        >
-                          <Sparkles className="w-3.5 h-3.5 text-yellow-300" />
-                          <span>{generatingRoutineId === item.id ? 'Gerando...' : 'Gerar c/ IA'}</span>
-                        </button>
-                      </div>
                     </div>
 
                     {/* Assistente Pedagógico BNCC para Rotina */}
@@ -1691,6 +1900,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         maxFiles={4}
                       />
                     </div>
+                      </>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1712,19 +1923,9 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
-                  id="add-lesson-ai-btn"
-                  onClick={onOpenAiAssistant}
-                  className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-semibold text-xs flex items-center gap-1 shadow-sm transition-all"
-                  title="Gerar nova aula do zero com IA"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-yellow-300" />
-                  <span>Gerar com IA</span>
-                </button>
-
-                <button
                   id="import-lesson-bank-btn"
                   onClick={() => setShowImportLessonModal(true)}
-                  className="px-3 py-1.5 rounded-xl bg-purple-100 hover:bg-purple-200 dark:bg-purple-950/60 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 font-semibold text-xs flex items-center gap-1.5 transition-colors border border-purple-200 dark:border-purple-800/80"
+                  className="min-h-11 px-3 py-1.5 rounded-xl bg-purple-100 hover:bg-purple-200 dark:bg-purple-950/60 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 font-semibold text-xs flex items-center gap-1.5 transition-colors border border-purple-200 dark:border-purple-800/80"
                   title="Selecionar planos de aula da IA e do Banco de Aulas"
                 >
                   <FolderDown className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
@@ -1734,11 +1935,36 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 <button
                   id="add-lesson-btn"
                   onClick={handleAddLesson}
-                  className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center gap-1 shadow-sm transition-colors"
+                  className="min-h-11 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center gap-1 shadow-sm transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Adicionar Aula</span>
                 </button>
+
+                {/* Item 2 (Top 5): recolher/expandir todos os blocos de aula */}
+                {currentDay.lessons.length > 1 && (
+                  currentDay.lessons.some((l) => !isLessonCollapsed(l.id)) ? (
+                    <button
+                      type="button"
+                      onClick={() => setCollapsedLessonIds((prev) => { const next = { ...prev }; currentDay.lessons.forEach((l) => { next[l.id] = true; }); return next; })}
+                      className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 font-semibold text-xs flex items-center gap-1 transition-colors"
+                      title="Recolher todos os blocos de aula"
+                    >
+                      <ChevronUp className="w-3.5 h-3.5" />
+                      <span>Recolher tudo</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setCollapsedLessonIds((prev) => { const next = { ...prev }; currentDay.lessons.forEach((l) => { next[l.id] = false; }); return next; })}
+                      className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 font-semibold text-xs flex items-center gap-1 transition-colors"
+                      title="Expandir todos os blocos de aula"
+                    >
+                      <ChevronDown className="w-3.5 h-3.5" />
+                      <span>Expandir tudo</span>
+                    </button>
+                  )
+                )}
               </div>
             </div>
 
@@ -1764,6 +1990,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                           id={`lesson-subject-${lesson.id}`}
                           value={lesson.subject}
                           onChange={(e) => handleUpdateLesson(lesson.id, 'subject', e.target.value)}
+                          onFocus={() => expandLesson(lesson.id)}
                           className="px-3 py-1 text-xs font-bold rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 outline-none"
                         >
                           {SUBJECT_OPTIONS.map((sub) => (
@@ -1776,56 +2003,73 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                           type="text"
                           value={lesson.time}
                           onChange={(e) => handleUpdateLesson(lesson.id, 'time', e.target.value)}
+                          onFocus={() => expandLesson(lesson.id)}
                           placeholder="15:30 – 16:20"
                           className="w-32 px-2.5 py-1 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                         />
                       </div>
 
+                      {/* Ações da aula: só menu "⋯" + excluir (o resto vai para o menu).
+                          A ação de expandir/editar do card é o recolher/expandir da frente do item 2. */}
                       <div className="flex items-center gap-1.5">
-                        {/b(í|i)bli|devocional|religi/i.test(lesson.subject + ' ' + (lesson.theme || '')) && (
-                          <button
-                            type="button"
-                            onClick={() => setBibleSelectorTarget({ type: 'lesson', id: lesson.id, targetTitle: `Aula (${lesson.theme || lesson.subject || 'Aula Bíblica'})` })}
-                            className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-[11px] flex items-center gap-1 shadow-sm transition-all"
-                            title="Selecionar uma aula bíblica do Banco de Aulas Bíblicas"
-                          >
-                            <BookOpenCheck className="w-3.5 h-3.5 text-indigo-200" />
-                            <span>Escolher Aula Bíblica</span>
-                          </button>
-                        )}
-
+                        {/* Item 2 (Top 5): recolher/expandir este bloco */}
                         <button
                           type="button"
-                          onClick={() => {
-                            setBlockAiModalLesson(lesson);
-                            setBlockAiPrompt(lesson.theme || lesson.subject || '');
-                          }}
-                          className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-[11px] flex items-center gap-1 shadow-sm transition-all"
-                          title="Gerar e preencher este bloco de aula com o Assistente de IA"
-                        >
-                          <Sparkles className="w-3.5 h-3.5 text-yellow-300" />
-                          <span>Preencher c/ IA</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleExportLessonToBank(lesson)}
-                          className="px-2.5 py-1.5 rounded-lg bg-purple-100 hover:bg-purple-200 dark:bg-purple-950/50 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 font-semibold text-[11px] flex items-center gap-1 transition-colors"
-                          title="Exportar esta aula para o Banco de Aulas (IA)"
-                        >
-                          <FolderPlus className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">Exportar p/ Banco (IA)</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDuplicateLesson(lesson)}
+                          onClick={() => setCollapsedLessonIds((prev) => ({ ...prev, [lesson.id]: !isLessonCollapsed(lesson.id) }))}
                           className="min-h-11 min-w-11 flex items-center justify-center rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
-                          title="Duplicar aula"
-                          aria-label="Duplicar aula"
+                          title={isLessonCollapsed(lesson.id) ? 'Expandir aula' : 'Recolher aula'}
+                          aria-label={isLessonCollapsed(lesson.id) ? 'Expandir aula' : 'Recolher aula'}
+                          aria-expanded={!isLessonCollapsed(lesson.id)}
                         >
-                          <Copy className="w-4 h-4" />
+                          {isLessonCollapsed(lesson.id) ? (
+                            <ChevronDown className="w-4 h-4" />
+                          ) : (
+                            <ChevronUp className="w-4 h-4" />
+                          )}
                         </button>
+                        <ItemMenu
+                          id={`lesson-menu-${lesson.id}`}
+                          label={`Mais ações da aula ${lesson.theme || lesson.subject || ''}`}
+                          items={[
+                            {
+                              label: 'Escolher Aula Bíblica',
+                              icon: <BookOpenCheck className="w-4 h-4" />,
+                              onClick: () => setBibleSelectorTarget({ type: 'lesson', id: lesson.id, targetTitle: `Aula (${lesson.theme || lesson.subject || 'Aula Bíblica'})` }),
+                              hidden: !/b(í|i)bli|devocional|religi/i.test(lesson.subject + ' ' + (lesson.theme || '')),
+                            },
+                            {
+                              label: 'Preencher com IA',
+                              icon: <Sparkles className="w-4 h-4" />,
+                              onClick: () => {
+                                setBlockAiModalLesson(lesson);
+                                setBlockAiPrompt(lesson.theme || lesson.subject || '');
+                                setBlockAiPreview(null);
+                                setBlockAiConfirmOverwrite(false);
+                              },
+                            },
+                            {
+                              label: 'Exportar p/ Banco (IA)',
+                              icon: <FolderPlus className="w-4 h-4" />,
+                              onClick: () => handleExportLessonToBank(lesson),
+                            },
+                            {
+                              label: 'Duplicar aula',
+                              icon: <Copy className="w-4 h-4" />,
+                              onClick: () => handleDuplicateLesson(lesson),
+                            },
+                            {
+                              label: 'Selecionar História do Banco',
+                              icon: <BookMarked className="w-4 h-4" />,
+                              onClick: () => setStorySelectorTarget({ type: 'lesson', id: lesson.id, targetTitle: 'Aula de Contação de História' }),
+                              hidden: !(lesson.subject === 'CONTAÇÃO DE HISTÓRIA' || /conta(ç|c)(ã|a)o|hist(ó|o)ria/i.test(lesson.subject + ' ' + lesson.theme)),
+                            },
+                            {
+                              label: 'Selecionar BNCC',
+                              icon: <Plus className="w-4 h-4" />,
+                              onClick: () => openBnccForLesson(lesson.id),
+                            },
+                          ]}
+                        />
                         <button
                           type="button"
                           onClick={() => handleDeleteLesson(lesson.id)}
@@ -1838,6 +2082,52 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                       </div>
                     </div>
 
+                    {/* Item 2 (Top 5): resumo da aula recolhida — disciplina e horário
+                        já estão na barra acima; aqui vão tema e indicadores de
+                        conteúdo, para nada ficar escondido. */}
+                    {isLessonCollapsed(lesson.id) && (
+                      <button
+                        type="button"
+                        onClick={() => expandLesson(lesson.id)}
+                        className="w-full text-left text-xs text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                        title="Toque para expandir e ver o conteúdo completo"
+                      >
+                        <span className="block font-bold text-slate-700 dark:text-slate-200 line-clamp-1">
+                          {lesson.theme?.trim() ? lesson.theme : 'Sem tema — toque para expandir e preencher.'}
+                        </span>
+                        <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                          {stripHtmlToText(lesson.objectives || '') && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200">Objetivos ✓</span>
+                          )}
+                          {stripHtmlToText(lesson.development || '') && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200">Desenvolvimento ✓</span>
+                          )}
+                          {(lesson.bnccCodes?.length || 0) > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200">
+                              {lesson.bnccCodes.length} código(s) BNCC
+                            </span>
+                          )}
+                          {(lesson.materials?.length || 0) > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                              {lesson.materials.length} material(is)
+                            </span>
+                          )}
+                          {(lesson.images?.length || 0) > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                              {lesson.images!.length} foto(s)
+                            </span>
+                          )}
+                          {!stripHtmlToText(lesson.objectives || '') && !stripHtmlToText(lesson.development || '') && !(lesson.bnccCodes?.length || 0) && (
+                            <span>Sem conteúdo preenchido ainda</span>
+                          )}
+                          <span className="text-blue-600 dark:text-blue-400">Expandir ↓</span>
+                        </span>
+                      </button>
+                    )}
+
+                    {/* Item 2 (Top 5): corpo da aula só aparece expandido */}
+                    {!isLessonCollapsed(lesson.id) && (
+                      <>
                     {/* Theme & Objectives */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
@@ -1845,16 +2135,6 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                             Tema da Aula
                           </label>
-                          {(lesson.subject === 'CONTAÇÃO DE HISTÓRIA' || /conta(ç|c)(ã|a)o|hist(ó|o)ria/i.test(lesson.subject + ' ' + lesson.theme)) && (
-                            <button
-                              type="button"
-                              onClick={() => setStorySelectorTarget({ type: 'lesson', id: lesson.id, targetTitle: 'Aula de Contação de História' })}
-                              className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 bg-amber-500/10 hover:bg-amber-500/20 px-2 py-0.5 rounded-md border border-amber-500/30 transition-colors"
-                            >
-                              <BookMarked className="w-3.5 h-3.5 text-amber-500" />
-                              <span>Selecionar História do Banco</span>
-                            </button>
-                          )}
                         </div>
                         <input
                           id={`lesson-theme-${lesson.id}`}
@@ -1871,14 +2151,6 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                           <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                             Objetivos BNCC
                           </label>
-                          <button
-                            type="button"
-                            onClick={() => openBnccForLesson(lesson.id)}
-                            className="text-[11px] font-semibold text-sky-600 dark:text-sky-400 hover:underline flex items-center gap-1"
-                          >
-                            <Plus className="w-3 h-3" />
-                            <span>Selecionar BNCC</span>
-                          </button>
                         </div>
                         <div className="min-h-[40px] p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 flex flex-wrap gap-1 items-center">
                           {lesson.bnccCodes?.length > 0 ? (
@@ -1961,6 +2233,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         maxFiles={6}
                       />
                     </div>
+                      </>
+                    )}
                   </div>
                 ))}
               </div>
@@ -2026,7 +2300,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                   setShowImportLessonModal(false);
                   setImportPreviewLesson(null);
                 }} 
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                aria-label="Fechar banco de aulas"
+                className="min-h-11 min-w-11 p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2065,7 +2340,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                   <div className="flex items-center justify-between">
                     <button
                       onClick={() => setImportPreviewLesson(null)}
-                      className="text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline flex items-center gap-1"
+                      className="min-h-11 px-2 text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline flex items-center gap-1"
                     >
                       ← Voltar para a Lista
                     </button>
@@ -2109,7 +2384,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                   <div className="pt-2 flex justify-end gap-2">
                     <button
                       onClick={() => handleImportSavedLesson(importPreviewLesson)}
-                      className="px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md shadow-purple-500/20 flex items-center gap-1.5 transition-all"
+                      className="min-h-11 px-5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs shadow-md shadow-purple-500/20 flex items-center gap-1.5 transition-all"
                     >
                       <Plus className="w-4 h-4" />
                       <span>Inserir em {DAY_LABELS[activeDayKey]}</span>
@@ -2137,7 +2412,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <BookOpen className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-700" />
                         <p>Nenhuma aula encontrada no banco.</p>
                         <p className="text-[11px] text-slate-400">
-                          Dica: Você pode gerar aulas com a IA no botão "Gerar com IA" e salvá-las no banco a qualquer momento.
+                          Dica: Você pode gerar aulas com a IA no botão "Gerar com IA" no topo da tela e salvá-las no banco a qualquer momento.
                         </p>
                       </div>
                     );
@@ -2182,7 +2457,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => setImportPreviewLesson(l)}
-                          className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center gap-1 text-[11px]"
+                          className="min-h-11 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center gap-1 text-[11px]"
                         >
                           <Eye className="w-3.5 h-3.5" />
                           <span>Detalhes</span>
@@ -2191,7 +2466,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => handleImportSavedLesson(l)}
-                          className="px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold transition-all shadow-md shadow-purple-500/20 flex items-center gap-1 text-[11px]"
+                          className="min-h-11 px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold transition-all shadow-md shadow-purple-500/20 flex items-center gap-1 text-[11px]"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>Inserir</span>
@@ -2227,16 +2502,102 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  setBlockAiModalLesson(null);
-                  setBlockAiPrompt('');
-                }}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                onClick={closeBlockAiModal}
+                aria-label="Fechar geração com IA"
+                className="min-h-11 min-w-11 p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {blockAiPreview ? (
+              <div className="space-y-4">
+                <div className="p-3.5 rounded-2xl bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-900/50 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-purple-600 text-white">
+                      PRÉVIA GERADA PELA IA — CONFIRA ANTES DE APLICAR
+                    </span>
+                    <span className="text-xs font-semibold text-purple-600 dark:text-purple-400">{blockAiPreview.subject}</span>
+                  </div>
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">{blockAiPreview.theme}</h4>
+                  {blockAiPreview.bnccCodes?.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {blockAiPreview.bnccCodes.map((code) => (
+                        <span key={code} className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200">
+                          BNCC: {code}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {blockAiPreview.objectives && (
+                    <div className="text-xs text-slate-700 dark:text-slate-300">
+                      <div className="font-semibold text-slate-900 dark:text-white mb-0.5">Objetivos:</div>
+                      <p className="whitespace-pre-line">{blockAiPreview.objectives}</p>
+                    </div>
+                  )}
+                  {blockAiPreview.development && (
+                    <div className="text-xs text-slate-700 dark:text-slate-300">
+                      <div className="font-semibold text-slate-900 dark:text-white mb-0.5">Desenvolvimento:</div>
+                      <div
+                        className="whitespace-pre-line leading-relaxed bg-white dark:bg-slate-900/60 p-2.5 rounded-lg border border-slate-200 dark:border-slate-700"
+                        dangerouslySetInnerHTML={{ __html: blockAiPreview.development }}
+                      />
+                    </div>
+                  )}
+                  {blockAiPreview.materials?.length > 0 && (
+                    <div className="text-xs text-slate-600 dark:text-slate-400">
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">Materiais: </span>
+                      {blockAiPreview.materials.join(', ')}
+                    </div>
+                  )}
+                </div>
+
+                {blockAiTargetHasContent(blockAiModalLesson) && (
+                  <label className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={blockAiConfirmOverwrite}
+                      onChange={(e) => setBlockAiConfirmOverwrite(e.target.checked)}
+                      className="mt-0.5 accent-amber-600"
+                    />
+                    <span>
+                      <strong>Este bloco já tem conteúdo.</strong> Aplicar vai substituir os objetivos, o desenvolvimento e os materiais atuais deste bloco. Confirme para continuar.
+                    </span>
+                  </label>
+                )}
+
+                <div className="flex items-center justify-between flex-wrap gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBlockAiPreview(null);
+                      setBlockAiConfirmOverwrite(false);
+                    }}
+                    className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  >
+                    Voltar e gerar de novo
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSaveBlockAiPreviewToBank}
+                      className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 text-xs font-semibold transition-colors"
+                    >
+                      Salvar no Banco
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleApplyBlockAiPreview}
+                      disabled={blockAiTargetHasContent(blockAiModalLesson) && !blockAiConfirmOverwrite}
+                      className="px-5 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs shadow-md shadow-purple-500/20 transition-all flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <Sparkles className="w-4 h-4 text-yellow-300" />
+                      <span>Aplicar no bloco</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
             <form onSubmit={handleGenerateBlockLesson} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
@@ -2257,11 +2618,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => {
-                    setBlockAiModalLesson(null);
-                    setBlockAiPrompt('');
-                  }}
-                  className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  onClick={closeBlockAiModal}
+                  className="min-h-11 px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                 >
                   Cancelar
                 </button>
@@ -2269,13 +2627,14 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 <button
                   type="submit"
                   disabled={isGeneratingBlockLesson}
-                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs shadow-md shadow-purple-500/20 transition-all flex items-center gap-1.5 disabled:opacity-50"
+                  className="min-h-11 px-5 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs shadow-md shadow-purple-500/20 transition-all flex items-center gap-1.5 disabled:opacity-50"
                 >
                   <Sparkles className="w-4 h-4 text-yellow-300" />
-                  <span>{isGeneratingBlockLesson ? 'Gerando Aula...' : 'Gerar e Preencher Aula'}</span>
+                  <span>{isGeneratingBlockLesson ? 'Gerando Aula...' : 'Gerar prévia da aula'}</span>
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}
@@ -2359,14 +2718,14 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
               <button
                 type="button"
                 onClick={() => setPendingDelete(null)}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="min-h-11 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={confirmPendingDelete}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-md shadow-red-600/20 transition-all flex items-center gap-1.5"
+                className="min-h-11 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-md shadow-red-600/20 transition-all flex items-center gap-1.5"
               >
                 <Trash2 className="w-4 h-4" />
                 <span>Sim, Excluir</span>
@@ -2401,7 +2760,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 type="button"
                 onClick={resolveConflictKeepMine}
                 disabled={isResolvingConflict}
-                className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all text-left"
+                className="min-h-11 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all text-left"
               >
                 Manter a minha versão (sobrescrever a nuvem)
               </button>
@@ -2409,7 +2768,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 type="button"
                 onClick={resolveConflictMerge}
                 disabled={isResolvingConflict}
-                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition-all text-left"
+                className="min-h-11 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold shadow-md shadow-blue-600/20 transition-all text-left"
               >
                 Mesclar as duas (juntar rotinas e aulas das duas versões)
               </button>
@@ -2417,7 +2776,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 type="button"
                 onClick={resolveConflictKeepRemote}
                 disabled={isResolvingConflict}
-                className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-left"
+                className="min-h-11 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors text-left"
               >
                 Manter a versão da nuvem (descartar minhas alterações não salvas)
               </button>
@@ -2425,7 +2784,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 type="button"
                 onClick={() => setSaveConflict(null)}
                 disabled={isResolvingConflict}
-                className="px-4 py-2 rounded-xl text-slate-500 dark:text-slate-400 text-xs font-semibold hover:underline self-end"
+                className="min-h-11 px-4 py-2 rounded-xl text-slate-500 dark:text-slate-400 text-xs font-semibold hover:underline self-end"
               >
                 Decidir depois
               </button>
@@ -2455,8 +2814,11 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2 pt-2">
               <button
                 id="unsaved-modal-cancel-btn"
-                onClick={() => setUnsavedModalOpen(false)}
-                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                onClick={() => {
+                  setUnsavedModalOpen(false);
+                  setPendingGuardAction(null);
+                }}
+                className="min-h-11 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
                 Continuar Editando
               </button>
@@ -2465,26 +2827,35 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 onClick={() => {
                   setUnsavedModalOpen(false);
                   onDiscardChanges?.();
-                  onClose?.();
+                  if (pendingGuardAction === 'new-planning') {
+                    setPendingGuardAction(null);
+                    onConfirmNewPlanning?.();
+                  } else {
+                    onClose?.();
+                  }
                 }}
-                className="px-3.5 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold transition-colors"
+                className="min-h-11 px-3.5 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold transition-colors"
               >
                 Sair sem Salvar
               </button>
-              <button
+              <PrimaryButton
                 id="unsaved-modal-save-btn"
                 onClick={async () => {
                   const didSave = await handleSave();
                   if (didSave) {
                     setUnsavedModalOpen(false);
-                    onClose?.();
+                    if (pendingGuardAction === 'new-planning') {
+                      setPendingGuardAction(null);
+                      onConfirmNewPlanning?.();
+                    } else {
+                      onClose?.();
+                    }
                   }
                 }}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md shadow-emerald-600/20 transition-all flex items-center justify-center gap-1.5"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>Salvar e Sair</span>
-              </button>
+              </PrimaryButton>
             </div>
           </div>
         </div>

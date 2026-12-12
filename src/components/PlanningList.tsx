@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Search, 
   Calendar, 
@@ -6,8 +6,6 @@ import {
   Edit3, 
   Copy, 
   Trash2, 
-  FileDown, 
-  FileText, 
   Filter, 
   Clock,
   Layers,
@@ -16,8 +14,10 @@ import {
 } from 'lucide-react';
 import { WeeklyPlanning, SchoolSettings } from '../types';
 import { generatePlanningPDF } from '../lib/pdfExport';
+import { loadUiValue, saveUiValue } from '../lib/uiState';
 import { generatePlanningDOCX } from '../lib/docxExport';
 import { PlanningPreviewModal } from './PlanningPreviewModal';
+import { ExportButtons } from './ExportButtons';
 import { formatIsoToBrDate } from '../lib/dateUtils';
 
 interface PlanningListProps {
@@ -27,6 +27,7 @@ interface PlanningListProps {
   onDeletePlanning: (id: string) => Promise<boolean> | void;
   onNewPlanning: () => void;
   settings: SchoolSettings | null;
+  loading?: boolean;
 }
 
 export const PlanningList: React.FC<PlanningListProps> = ({
@@ -35,11 +36,15 @@ export const PlanningList: React.FC<PlanningListProps> = ({
   onDuplicatePlanning,
   onDeletePlanning,
   onNewPlanning,
-  settings
+  settings,
+  loading = false,
 }) => {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [yearFilter, setYearFilter] = useState('ALL');
-  const [classFilter, setClassFilter] = useState('ALL');
+  const [searchTerm, setSearchTerm] = useState(() => loadUiValue('pp:planning-list:search', ''));
+  const [yearFilter, setYearFilter] = useState(() => loadUiValue('pp:planning-list:year', 'ALL'));
+  const [classFilter, setClassFilter] = useState(() => loadUiValue('pp:planning-list:class', 'ALL'));
+  useEffect(() => { saveUiValue('pp:planning-list:search', searchTerm); }, [searchTerm]);
+  useEffect(() => { saveUiValue('pp:planning-list:year', yearFilter); }, [yearFilter]);
+  useEffect(() => { saveUiValue('pp:planning-list:class', classFilter); }, [classFilter]);
   const [previewPlanning, setPreviewPlanning] = useState<WeeklyPlanning | null>(null);
   const [planningToDelete, setPlanningToDelete] = useState<WeeklyPlanning | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -124,7 +129,7 @@ export const PlanningList: React.FC<PlanningListProps> = ({
           <button
             id="list-new-planning-btn"
             onClick={onNewPlanning}
-            className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md shadow-blue-500/20 transition-all"
+            className="min-h-11 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md shadow-blue-500/20 transition-all"
           >
             <Plus className="w-4 h-4" />
             <span>Novo Planejamento</span>
@@ -176,13 +181,18 @@ export const PlanningList: React.FC<PlanningListProps> = ({
       </div>
 
       {/* Grid List */}
-      {filteredPlannings.length === 0 ? (
+      {loading ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 space-y-3 animate-pulse">
+          <Calendar className="w-10 h-10 mx-auto opacity-40 text-blue-500" />
+          <p className="text-sm">Carregando planejamentos…</p>
+        </div>
+      ) : filteredPlannings.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 space-y-3">
           <Calendar className="w-10 h-10 mx-auto opacity-40 text-blue-500" />
           <p className="text-sm">Nenhum planejamento encontrado.</p>
           <button
             onClick={onNewPlanning}
-            className="px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 text-white"
+            className="min-h-11 px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 text-white"
           >
             Criar Primeiro Planejamento
           </button>
@@ -223,7 +233,7 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                   <button
                     id={`list-view-btn-${p.id}`}
                     onClick={() => setPreviewPlanning(p)}
-                    className="py-2 px-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm"
+                    className="min-h-11 py-2 px-3 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm"
                     title="Visualizar Impressão"
                   >
                     <Eye className="w-3.5 h-3.5" />
@@ -233,7 +243,7 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                   <button
                     id={`list-edit-btn-${p.id}`}
                     onClick={() => onSelectPlanning(p)}
-                    className="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm"
+                    className="min-h-11 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm"
                     title="Editar Planejamento"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
@@ -243,37 +253,22 @@ export const PlanningList: React.FC<PlanningListProps> = ({
 
                 {/* Secondary Utilities toolbar */}
                 <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-100/80 dark:border-slate-800/80">
-                  <div className="flex items-center gap-1">
-                    <button
-                      id={`list-pdf-btn-${p.id}`}
-                      onClick={() => handleExport(p, 'pdf')}
-                      disabled={exporting?.id === p.id}
-                      className="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 dark:bg-red-950/40 text-red-600 dark:text-red-400 font-bold text-[11px] flex items-center gap-1 transition-colors disabled:opacity-50"
-                      title="Exportar PDF"
-                      aria-label={`Exportar PDF do planejamento ${p.className} ${p.week}`}
-                    >
-                      <FileDown className="w-3.5 h-3.5" />
-                      <span>{exporting?.id === p.id && exporting.format === 'pdf' ? 'Gerando...' : 'PDF'}</span>
-                    </button>
-
-                    <button
-                      id={`list-docx-btn-${p.id}`}
-                      onClick={() => handleExport(p, 'docx')}
-                      disabled={exporting?.id === p.id}
-                      className="px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 font-bold text-[11px] flex items-center gap-1 transition-colors disabled:opacity-50"
-                      title="Exportar Word"
-                      aria-label={`Exportar Word do planejamento ${p.className} ${p.week}`}
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      <span>{exporting?.id === p.id && exporting.format === 'docx' ? 'Gerando...' : 'Word'}</span>
-                    </button>
-                  </div>
+                  {/* Exportar (PDF / Word) + Imprimir — componente único do app.
+                      Imprimir abre a pré-visualização, onde fica a impressão. */}
+                  <ExportButtons
+                    onExportPdf={() => handleExport(p, 'pdf')}
+                    onExportDocx={() => handleExport(p, 'docx')}
+                    onPrint={() => setPreviewPlanning(p)}
+                    isGeneratingPdf={exporting?.id === p.id && exporting.format === 'pdf'}
+                    isGeneratingDocx={exporting?.id === p.id && exporting.format === 'docx'}
+                    idPrefix={`list-${p.id}`}
+                  />
 
                   <div className="flex items-center gap-1">
                     <button
                       id={`list-duplicate-btn-${p.id}`}
                       onClick={() => onDuplicatePlanning(p)}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 text-slate-700 font-bold text-[11px] flex items-center gap-1 transition-colors"
+                      className="min-h-11 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 text-slate-700 font-bold text-[11px] flex items-center gap-1 transition-colors"
                       title="Duplicar Planejamento"
                     >
                       <Copy className="w-3.5 h-3.5" />
@@ -286,7 +281,7 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                         e.stopPropagation();
                         setPlanningToDelete(p);
                       }}
-                      className="p-1.5 rounded-lg bg-slate-100 hover:bg-red-100 text-slate-400 hover:text-red-600 dark:bg-slate-800 dark:hover:bg-red-950/40 dark:hover:text-red-400 transition-colors"
+                      className="min-h-11 min-w-11 p-1.5 rounded-lg bg-slate-100 hover:bg-red-100 text-slate-400 hover:text-red-600 dark:bg-slate-800 dark:hover:bg-red-950/40 dark:hover:text-red-400 transition-colors flex items-center justify-center"
                       title="Excluir Planejamento"
                       aria-label={`Excluir planejamento ${p.className} ${p.week}`}
                     >
@@ -349,7 +344,7 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                 id="delete-modal-cancel-btn"
                 onClick={() => { setPlanningToDelete(null); setDeleteError(''); }}
                 disabled={isDeleting}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
+                className="min-h-11 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-50"
               >
                 Cancelar
               </button>
@@ -370,7 +365,7 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                     setIsDeleting(false);
                   }
                 }}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-md shadow-red-600/20 transition-all flex items-center gap-1.5 disabled:opacity-60"
+                className="min-h-11 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-md shadow-red-600/20 transition-all flex items-center gap-1.5 disabled:opacity-60"
               >
                 <Trash2 className="w-4 h-4" />
                 <span>{isDeleting ? 'Excluindo…' : 'Sim, Excluir'}</span>

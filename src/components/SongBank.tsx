@@ -1,18 +1,24 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Search, Music, Plus, Star, Trash2, Edit2, ExternalLink, PlayCircle } from 'lucide-react';
 import { Song } from '../types';
+import { loadUiValue, saveUiValue } from '../lib/uiState';
 import { auth } from '../lib/firebase';
+import { ConfirmModal } from './ConfirmModal';
+import { PrimaryButton } from './PrimaryButton';
 
 interface SongBankProps {
   songs: Song[];
   onSaveSong: (song: Song) => void;
   onDeleteSong: (id: string) => void;
+  loading?: boolean;
 }
 
-export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDeleteSong }) => {
-  const [searchTerm, setSearchTerm] = useState('');
+export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDeleteSong, loading = false }) => {
+  const [searchTerm, setSearchTerm] = useState(() => loadUiValue('pp:song-bank:search', ''));
+  useEffect(() => { saveUiValue('pp:song-bank:search', searchTerm); }, [searchTerm]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingSong, setEditingSong] = useState<Song | null>(null);
+  const [itemToDelete, setItemToDelete] = useState<Song | null>(null);
 
   const [name, setName] = useState('');
   const [author, setAuthor] = useState('');
@@ -79,7 +85,7 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
 
         <button
           onClick={() => openModal()}
-          className="px-4 py-2.5 rounded-xl bg-pink-600 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md"
+          className="min-h-11 px-4 py-2.5 rounded-xl bg-pink-600 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md"
         >
           <Plus className="w-4 h-4" />
           <span>Nova Música</span>
@@ -97,6 +103,15 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
         />
       </div>
 
+      {loading ? (
+<div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm animate-pulse">
+          Carregando…
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm">
+          Nenhuma música encontrada no banco.
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
         {filtered.map(s => (
           <div key={s.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3 flex flex-col justify-between">
@@ -125,19 +140,31 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
             </div>
 
             <div className="pt-2 border-t flex justify-end gap-1">
-              <button onClick={() => openModal(s)} className="p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"><Edit2 className="w-4 h-4" /></button>
-              <button onClick={() => onDeleteSong(s.id)} className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg"><Trash2 className="w-4 h-4" /></button>
+              <button onClick={() => openModal(s)} aria-label="Editar música" className="min-h-11 min-w-11 p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg flex items-center justify-center"><Edit2 className="w-4 h-4" /></button>
+              <button onClick={() => setItemToDelete(s)} aria-label="Excluir música" className="min-h-11 min-w-11 p-1.5 text-slate-400 hover:text-red-600 rounded-lg flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
             </div>
           </div>
         ))}
       </div>
+      )}
+
+      <ConfirmModal
+        isOpen={!!itemToDelete}
+        title="Excluir Música"
+        message={itemToDelete ? <>Tem certeza de que deseja excluir a música <strong>"{itemToDelete.name}"</strong> do banco?</> : ''}
+        onCancel={() => setItemToDelete(null)}
+        onConfirm={() => {
+          if (itemToDelete) onDeleteSong(itemToDelete.id);
+          setItemToDelete(null);
+        }}
+      />
 
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
           <div className="bg-white dark:bg-slate-900 border rounded-2xl p-5 max-w-lg w-full space-y-4">
             <div className="flex justify-between font-bold text-base">
               <span>{editingSong ? 'Editar Música' : 'Cadastrar Música'}</span>
-              <button onClick={() => setIsModalOpen(false)}>✕</button>
+              <button onClick={() => setIsModalOpen(false)} aria-label="Fechar" className="min-h-11 min-w-11 flex items-center justify-center">✕</button>
             </div>
 
             <form onSubmit={handleSave} className="space-y-3 text-xs">
@@ -147,8 +174,8 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
               <textarea value={objective} onChange={e => setObjective(e.target.value)} placeholder="Objetivo pedagógico musical" rows={3} className="w-full p-2.5 border rounded-xl" />
 
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 font-semibold">Cancelar</button>
-                <button type="submit" className="px-5 py-2 font-semibold bg-pink-600 text-white rounded-xl">Salvar</button>
+                <button type="button" onClick={() => setIsModalOpen(false)} className="min-h-11 px-4 py-2 font-semibold">Cancelar</button>
+                <PrimaryButton type="submit">Salvar</PrimaryButton>
               </div>
             </form>
           </div>

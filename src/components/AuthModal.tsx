@@ -5,7 +5,8 @@ import {
   signInWithGoogle,
   googleAuthErrorMessage,
   signInWithEmailAndPassword, 
-  createUserWithEmailAndPassword
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail
 } from '../lib/firebase';
 
 interface AuthModalProps {
@@ -19,6 +20,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [resetMessage, setResetMessage] = useState('');
+  const [resetLoading, setResetLoading] = useState(false);
   const [loading, setLoading] = useState(false);
 
   if (!isOpen) return null;
@@ -42,6 +45,32 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
       setError(googleAuthErrorMessage(err?.code || ''));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async () => {
+    if (!email.trim()) {
+      setResetMessage('');
+      setError('Digite seu e-mail acima para receber o link de recuperação.');
+      return;
+    }
+    try {
+      setResetLoading(true);
+      setError('');
+      setResetMessage('');
+      await sendPasswordResetEmail(auth, email.trim());
+      setResetMessage(`Enviamos um e-mail de recuperação para ${email.trim()}. Verifique a caixa de entrada (e a pasta de spam) e siga o link para criar uma nova senha.`);
+    } catch (err: any) {
+      console.error('Erro ao enviar recuperação de senha:', err);
+      if (err?.code === 'auth/invalid-email') {
+        setError('E-mail inválido. Confira o endereço digitado.');
+      } else if (err?.code === 'auth/user-not-found') {
+        setError('Não encontramos uma conta com este e-mail.');
+      } else {
+        setError('Não foi possível enviar o e-mail de recuperação. Tente novamente.');
+      }
+    } finally {
+      setResetLoading(false);
     }
   };
 
@@ -114,6 +143,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
           </div>
         )}
 
+        {resetMessage && (
+          <div className="mb-4 p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-xs">
+            <span className="leading-relaxed">{resetMessage}</span>
+          </div>
+        )}
+
         {/* Google Sign In */}
         <button
           id="auth-google-login-btn"
@@ -166,6 +201,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
               />
             </div>
           </div>
+
+          {!isSignUp && (
+            <div className="flex justify-end">
+              <button
+                id="auth-forgot-password-btn"
+                type="button"
+                onClick={handleForgotPassword}
+                disabled={resetLoading}
+                className="text-xs text-blue-600 dark:text-blue-400 hover:underline font-medium disabled:opacity-50"
+              >
+                {resetLoading ? 'Enviando…' : 'Esqueci minha senha'}
+              </button>
+            </div>
+          )}
 
           <button
             id="auth-submit-btn"

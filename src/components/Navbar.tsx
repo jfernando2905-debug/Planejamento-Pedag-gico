@@ -77,14 +77,15 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Quick AI & Actions Right Side */}
           <div className="flex items-center gap-2 sm:gap-3">
             
-            {/* AI Assistant Button */}
+            {/* AI Assistant Button — "Gerar com IA" (único nome do modal) */}
             <button
               id="navbar-ai-assistant-btn"
               onClick={onOpenAiAssistant}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm hover:shadow transition-all"
+              aria-label="Gerar com IA"
+              className="min-h-11 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white text-xs sm:text-sm font-semibold shadow-sm hover:shadow transition-all"
             >
               <Sparkles className="w-4 h-4 text-yellow-300 animate-pulse" />
-              <span className="hidden sm:inline">Assistente IA</span>
+              <span className="hidden sm:inline">Gerar com IA</span>
               <span className="sm:hidden">IA</span>
             </button>
 
@@ -93,7 +94,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 id="navbar-pwa-install-btn"
                 onClick={onInstallPwa}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-medium transition-colors"
+                className="min-h-11 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-medium transition-colors"
                 title="Instalar como App PWA"
               >
                 <Download className="w-4 h-4" />
@@ -105,8 +106,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               id="navbar-dark-mode-toggle"
               onClick={() => setDarkMode(!darkMode)}
-              className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="min-h-11 min-w-11 p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center"
               title={darkMode ? "Alternar para Modo Claro" : "Alternar para Modo Escuro"}
+              aria-label={darkMode ? "Alternar para Modo Claro" : "Alternar para Modo Escuro"}
             >
               {darkMode ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5 text-slate-600" />}
             </button>
@@ -115,8 +117,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             <button
               id="navbar-settings-btn"
               onClick={onOpenSettings}
-              className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              className="min-h-11 min-w-11 p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center"
               title="Configurações da Escola e Professor"
+              aria-label="Configurações da Escola e Professor"
             >
               <Settings className="w-5 h-5" />
             </button>
@@ -138,8 +141,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <button
                   id="navbar-logout-btn"
                   onClick={onLogout}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                  className="min-h-11 min-w-11 p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors flex items-center justify-center"
                   title="Sair da conta"
+                  aria-label="Sair da conta"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -148,7 +152,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 id="navbar-login-btn"
                 onClick={onOpenAuth}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold transition-colors"
+                className="min-h-11 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-semibold transition-colors"
               >
                 <UserIcon className="w-4 h-4" />
                 <span>Entrar</span>

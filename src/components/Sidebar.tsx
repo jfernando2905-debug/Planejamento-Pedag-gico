@@ -17,8 +17,7 @@ import {
   Download,
   BookOpenCheck,
   Menu,
-  X,
-  ChevronRight
+  X
 } from 'lucide-react';
 import { UserProfile, SchoolSettings } from '../types';
 
@@ -112,7 +111,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Mobile close button */}
         <button
           onClick={() => setMobileOpen(false)}
-          className="lg:hidden p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+          aria-label="Fechar menu"
+          className="lg:hidden min-h-11 min-w-11 p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center"
         >
           <X className="w-5 h-5" />
         </button>
@@ -120,24 +120,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Main Navigation links */}
       <div className="flex-1 overflow-y-auto p-3 space-y-6">
-        
-        {/* AI Assistant Quick Callout */}
-        <button
-          id="sidebar-ai-assistant-btn"
-          onClick={() => { onOpenAiAssistant(); setMobileOpen(false); }}
-          className="w-full flex items-center justify-between p-3 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 text-white font-bold text-xs shadow-md shadow-purple-500/20 group transition-all"
-        >
-          <div className="flex items-center gap-2">
-            <div className="p-1 rounded-lg bg-white/20">
-              <Sparkles className="w-4 h-4 text-yellow-300 animate-pulse" />
-            </div>
-            <div className="text-left">
-              <span className="block text-xs font-extrabold">Assistente IA</span>
-              <span className="block text-[10px] text-purple-200 font-normal">Gerar aulas e rotinas</span>
-            </div>
-          </div>
-          <ChevronRight className="w-4 h-4 text-purple-200 group-hover:translate-x-0.5 transition-transform" />
-        </button>
+        {/* O botão "Gerar com IA" vive só no topo (Navbar / barra mobile) e no
+            Dashboard — a entrada duplicada da Sidebar foi removida (item 4). */}
 
         {/* Navigation Groups */}
         {navGroups.map((group, idx) => (
@@ -154,7 +138,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     key={item.id}
                     id={`sidebar-tab-${item.id}`}
                     onClick={() => handleSelectTab(item.id)}
-                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl font-medium text-xs sm:text-sm transition-all ${
+                    className={`w-full min-h-11 flex items-center justify-between px-3 py-2.5 rounded-xl font-medium text-xs sm:text-sm transition-all ${
                       isActive
                         ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-500/20'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
@@ -180,7 +164,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           id="sidebar-pwa-install-btn"
           onClick={onInstallPwa}
-          className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold transition-all shadow-sm"
+          className="w-full min-h-11 flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold transition-all shadow-sm"
         >
           <Download className="w-4 h-4 text-emerald-200" />
           <span>Instalar App (Android / iOS)</span>
@@ -191,7 +175,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             id="sidebar-dark-mode-toggle"
             onClick={() => setDarkMode(!darkMode)}
-            className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-medium transition-colors"
+            className="flex-1 min-h-11 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-medium transition-colors"
           >
             {darkMode ? (
               <>
@@ -209,8 +193,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             id="sidebar-settings-btn"
             onClick={onOpenSettings}
-            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+            className="min-h-11 min-w-11 p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors flex items-center justify-center"
             title="Configurações da Escola e Professor"
+            aria-label="Configurações da Escola e Professor"
           >
             <Settings className="w-4 h-4" />
           </button>
@@ -244,8 +229,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <button
                 id="sidebar-logout-btn"
                 onClick={onLogout}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors"
+                className="min-h-11 min-w-11 p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors flex items-center justify-center"
                 title="Sair da conta"
+                aria-label="Sair da conta"
               >
                 <LogOut className="w-4 h-4" />
               </button>
@@ -254,7 +240,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               id="sidebar-login-btn"
               onClick={onOpenAuth}
-              className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors"
+              className="w-full min-h-11 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors"
             >
               <UserIcon className="w-4 h-4" />
               <span>Entrar / Cadastrar</span>
@@ -273,7 +259,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="flex items-center gap-3">
           <button
             onClick={() => setMobileOpen(true)}
-            className="p-2 rounded-xl text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700"
+            aria-label="Abrir menu"
+            className="min-h-11 min-w-11 p-2 rounded-xl text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center"
           >
             <Menu className="w-5 h-5" />
           </button>
@@ -287,12 +274,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
         </div>
 
+        {/* Única entrada de IA da Sidebar: o botão do topo mobile ("Gerar com IA").
+            No desktop, o mesmo modal abre pelo topo (Navbar) e pelo Dashboard. */}
         <button
+          id="sidebar-ai-assistant-btn"
           onClick={onOpenAiAssistant}
-          className="p-2 rounded-xl bg-purple-600 text-white font-bold text-xs flex items-center gap-1"
+          aria-label="Gerar com IA"
+          className="min-h-11 px-3 py-2 rounded-xl bg-purple-600 text-white font-bold text-xs flex items-center gap-1"
         >
           <Sparkles className="w-4 h-4 text-yellow-300" />
-          <span className="text-xs">IA</span>
+          <span className="text-xs">Gerar com IA</span>
         </button>
       </div>
 

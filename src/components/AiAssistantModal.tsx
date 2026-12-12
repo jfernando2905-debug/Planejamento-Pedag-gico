@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { X, Sparkles, Send, Check, Calendar, BookOpen, AlertCircle, Layers } from 'lucide-react';
 import { SavedLesson, WeeklyPlanning } from '../types';
 import { auth } from '../lib/firebase';
+import { getWeekDates, getWeekDatesFromStartDate } from '../lib/dateUtils';
+import { PrimaryButton } from './PrimaryButton';
 
 interface AiAssistantModalProps {
   isOpen: boolean;
@@ -19,8 +21,8 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   onApplyLesson,
   onApplyPlanning,
   onSaveToBank,
-  defaultClass = 'KINDER 3',
-  defaultTeacher = 'Profe Camila'
+  defaultClass = '',
+  defaultTeacher = ''
 }) => {
   const [activeMode, setActiveMode] = useState<'planning' | 'lesson'>('planning');
 
@@ -28,6 +30,9 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   const [planningTheme, setPlanningTheme] = useState('');
   const [planningClassName, setPlanningClassName] = useState(defaultClass);
   const [planningAgeGroup, setPlanningAgeGroup] = useState('Crianças pequenas (4 a 5 anos - EI03)');
+  // Segunda-feira da semana do planejamento gerado (padrão: segunda desta semana).
+  // As datas de segunda a sexta são calculadas a partir daqui, nunca "Dia 1"–"Dia 5".
+  const [planningStartDate, setPlanningStartDate] = useState(() => getWeekDates().startDateIso);
 
   // Single Lesson State
   const [prompt, setPrompt] = useState('');
@@ -111,29 +116,34 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
     }
   };
 
-  // Apply Generated Full Planning
+  // Apply Generated Full Planning — opens as a LOCAL DRAFT in the editor
+  // (never saves to the cloud by itself). Week dates (Mon–Fri) are computed
+  // from the chosen start date; the editor asks the teacher to check them.
   const handleApplyPlanning = () => {
     if (!generatedPlanning) return;
+
+    const weekData = getWeekDatesFromStartDate(planningStartDate);
 
     const newPlanning: WeeklyPlanning = {
       id: `planning-ai-${Date.now()}`,
       userId: auth.currentUser?.uid || '',
-      className: generatedPlanning.className || planningClassName || 'KINDER 3',
-      year: new Date().getFullYear().toString(),
+      className: generatedPlanning.className || planningClassName || '',
+      year: weekData.monday.getFullYear().toString(),
       teacher: defaultTeacher,
       period: 'Vespertino',
       week: `Semana IA – ${planningTheme.slice(0, 20)}`,
-      startDate: new Date().toISOString().split('T')[0],
-      endDate: new Date().toISOString().split('T')[0],
+      startDate: weekData.startDateIso,
+      endDate: weekData.endDateIso,
       generalTheme: generatedPlanning.generalTheme || planningTheme,
       project: generatedPlanning.project || '',
       bookWorked: generatedPlanning.bookWorked || '',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
+      aiDraft: true,
       days: {
         segunda: {
           dayName: 'Segunda-feira',
-          dateStr: 'Dia 1',
+          dateStr: weekData.daysDdMm.segunda,
           routine: generatedPlanning.days?.segunda?.routine?.map((r: any, i: number) => ({
             id: `r-1-${i}`,
             time: r.time || '13:00 – 13:30',
@@ -154,7 +164,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         },
         terca: {
           dayName: 'Terça-feira',
-          dateStr: 'Dia 2',
+          dateStr: weekData.daysDdMm.terca,
           routine: generatedPlanning.days?.terca?.routine?.map((r: any, i: number) => ({
             id: `r-2-${i}`,
             time: r.time || '13:00 – 13:30',
@@ -175,7 +185,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         },
         quarta: {
           dayName: 'Quarta-feira',
-          dateStr: 'Dia 3',
+          dateStr: weekData.daysDdMm.quarta,
           routine: generatedPlanning.days?.quarta?.routine?.map((r: any, i: number) => ({
             id: `r-3-${i}`,
             time: r.time || '13:00 – 13:30',
@@ -196,7 +206,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         },
         quinta: {
           dayName: 'Quinta-feira',
-          dateStr: 'Dia 4',
+          dateStr: weekData.daysDdMm.quinta,
           routine: generatedPlanning.days?.quinta?.routine?.map((r: any, i: number) => ({
             id: `r-4-${i}`,
             time: r.time || '13:00 – 13:30',
@@ -217,7 +227,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
         },
         sexta: {
           dayName: 'Sexta-feira',
-          dateStr: 'Dia 5',
+          dateStr: weekData.daysDdMm.sexta,
           routine: generatedPlanning.days?.sexta?.routine?.map((r: any, i: number) => ({
             id: `r-5-${i}`,
             time: r.time || '13:00 – 13:30',
@@ -301,7 +311,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                Assistente Pedagógico IA
+                Gerar com IA
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Gere planejamentos semanais completos ou aulas individuais com BNCC.
@@ -311,7 +321,8 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
           <button
             id="ai-modal-close-btn"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            aria-label="Fechar Gerar com IA"
+            className="min-h-11 min-w-11 p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center"
           >
             <X className="w-5 h-5" />
           </button>
@@ -402,6 +413,22 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
                     <option value="Crianças pequenas (4 a 5 anos - EI03)">EI03 - Crianças pequenas (4 a 5 anos)</option>
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Segunda-feira da semana (data inicial)
+                </label>
+                <input
+                  id="ai-planning-start-date-input"
+                  type="date"
+                  value={planningStartDate}
+                  onChange={(e) => setPlanningStartDate(e.target.value)}
+                  className="w-full p-2.5 text-xs rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none"
+                />
+                <p className="text-[11px] text-slate-400 mt-1">
+                  As datas de segunda a sexta serão calculadas a partir desta segunda-feira. Confira as datas no editor antes de salvar.
+                </p>
               </div>
 
               <button
@@ -625,11 +652,14 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
 
         {/* Footer Actions */}
         {activeMode === 'planning' && generatedPlanning && (
-          <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-end gap-2 shrink-0">
+          <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex items-center justify-between gap-2 shrink-0">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-72">
+              Será aberto como <strong>rascunho</strong> no editor — não é salvo na nuvem. Confira as datas da semana antes de salvar.
+            </p>
             <button
               id="ai-apply-full-planning-btn"
               onClick={handleApplyPlanning}
-              className="px-6 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-600/20 flex items-center gap-2 transition-all"
+              className="min-h-11 px-6 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-lg shadow-emerald-600/20 flex items-center gap-2 transition-all shrink-0"
             >
               <Check className="w-4 h-4" />
               <span>Abrir no Editor de Planejamento</span>
@@ -639,18 +669,17 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
 
         {activeMode === 'lesson' && generatedLesson && (
           <div className="p-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <button
+            <PrimaryButton
               id="ai-save-bank-btn"
               onClick={handleSaveBank}
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 transition-colors"
             >
               Salvar no Banco de Aulas
-            </button>
+            </PrimaryButton>
 
             <button
               id="ai-apply-lesson-btn"
               onClick={handleApplyLesson}
-              className="px-5 py-2 rounded-xl text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white shadow-md shadow-purple-500/20 flex items-center gap-1.5 transition-all"
+              className="min-h-11 px-5 py-2 rounded-xl text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white shadow-md shadow-purple-500/20 flex items-center gap-1.5 transition-all"
             >
               <Check className="w-4 h-4" />
               <span>Usar neste Planejamento</span>

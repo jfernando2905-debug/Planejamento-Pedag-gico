@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Plus, Trash2, Search, Check, Sparkles, ListChecks } from 'lucide-react';
+import { PrimaryButton } from './PrimaryButton';
 
 export interface RoutinePresetModalProps {
   isOpen: boolean;
@@ -222,7 +223,8 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+            aria-label="Fechar"
+            className="min-h-11 min-w-11 p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors flex items-center justify-center"
           >
             <X className="w-5 h-5" />
           </button>
@@ -279,7 +281,7 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowAddTitleForm(true)}
-                  className="w-full py-2.5 px-3 border border-dashed border-blue-300 dark:border-blue-700 hover:border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 rounded-xl text-blue-600 dark:text-blue-400 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all"
+                  className="w-full min-h-11 py-2.5 px-3 border border-dashed border-blue-300 dark:border-blue-700 hover:border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 rounded-xl text-blue-600 dark:text-blue-400 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Cadastrar Novo Título de Rotina</span>
@@ -296,16 +298,13 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
                       autoFocus
                       className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                     />
-                    <button
-                      type="submit"
-                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs"
-                    >
+                    <PrimaryButton type="submit" className="px-3 py-1.5">
                       Salvar
-                    </button>
+                    </PrimaryButton>
                     <button
                       type="button"
                       onClick={() => setShowAddTitleForm(false)}
-                      className="px-2 py-1.5 text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                      className="min-h-11 px-2 py-1.5 text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
                     >
                       Cancelar
                     </button>
@@ -350,8 +349,9 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
                             <button
                               type="button"
                               onClick={(e) => handleDeleteCustomTitle(title, e)}
-                              className="p-1 rounded hover:bg-red-100 dark:hover:bg-red-950/60 text-slate-400 hover:text-red-600 transition-colors"
+                              className="min-h-11 min-w-11 p-1 rounded hover:bg-red-100 dark:hover:bg-red-950/60 text-slate-400 hover:text-red-600 transition-colors flex items-center justify-center"
                               title="Excluir este título personalizado"
+                              aria-label="Excluir este título personalizado"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -373,7 +373,7 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowAddDescForm(true)}
-                  className="w-full py-2.5 px-3 border border-dashed border-blue-300 dark:border-blue-700 hover:border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 rounded-xl text-blue-600 dark:text-blue-400 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all"
+                  className="w-full min-h-11 py-2.5 px-3 border border-dashed border-blue-300 dark:border-blue-700 hover:border-blue-500 bg-blue-50/50 dark:bg-blue-950/30 rounded-xl text-blue-600 dark:text-blue-400 font-semibold text-xs flex items-center justify-center gap-1.5 transition-all"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Cadastrar Novo Modelo de Descrição</span>
@@ -399,16 +399,13 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowAddDescForm(false)}
-                      className="px-3 py-1.5 text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+                      className="min-h-11 px-3 py-1.5 text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
                     >
                       Cancelar
                     </button>
-                    <button
-                      type="submit"
-                      className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs"
-                    >
+                    <PrimaryButton type="submit" className="px-3 py-1.5">
                       Salvar Modelo
-                    </button>
+                    </PrimaryButton>
                   </div>
                 </form>
               )}
@@ -448,8 +445,9 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
                               <button
                                 type="button"
                                 onClick={(e) => handleDeleteCustomDesc(desc.id, e)}
-                                className="p-1 rounded hover:bg-red-100 dark:hover:bg-red-950/60 text-slate-400 hover:text-red-600 transition-colors"
+                                className="min-h-11 min-w-11 p-1 rounded hover:bg-red-100 dark:hover:bg-red-950/60 text-slate-400 hover:text-red-600 transition-colors flex items-center justify-center"
                                 title="Excluir este modelo"
+                                aria-label="Excluir este modelo"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -474,7 +472,7 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
         <div className="p-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex justify-end">
           <button
             onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors"
+            className="min-h-11 px-4 py-2 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors"
           >
             Fechar
           </button>

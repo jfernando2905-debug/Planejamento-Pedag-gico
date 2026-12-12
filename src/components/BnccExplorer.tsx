@@ -1,11 +1,15 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Search, FileText, Copy, Check } from 'lucide-react';
 import { BNCC_DATA } from '../data/bnccData';
+import { loadUiValue, saveUiValue } from '../lib/uiState';
 
 export const BnccExplorer: React.FC = () => {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [ageFilter, setAgeFilter] = useState('ALL');
-  const [fieldFilter, setFieldFilter] = useState('ALL');
+  const [searchTerm, setSearchTerm] = useState(() => loadUiValue('pp:bncc:search', ''));
+  const [ageFilter, setAgeFilter] = useState(() => loadUiValue('pp:bncc:age', 'ALL'));
+  const [fieldFilter, setFieldFilter] = useState(() => loadUiValue('pp:bncc:field', 'ALL'));
+  useEffect(() => { saveUiValue('pp:bncc:search', searchTerm); }, [searchTerm]);
+  useEffect(() => { saveUiValue('pp:bncc:age', ageFilter); }, [ageFilter]);
+  useEffect(() => { saveUiValue('pp:bncc:field', fieldFilter); }, [fieldFilter]);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const filteredItems = useMemo(() => {

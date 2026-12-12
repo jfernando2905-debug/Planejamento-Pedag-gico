@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Search, 
   Library, 
@@ -13,16 +13,20 @@ import {
   Layers
 } from 'lucide-react';
 import { SavedLesson } from '../types';
+import { loadUiValue, saveUiValue } from '../lib/uiState';
 import { auth } from '../lib/firebase';
 import { RichTextEditor } from './RichTextEditor';
 import { BnccSelectorModal } from './BnccSelectorModal';
 import { FormattedContent } from './FormattedContent';
+import { ConfirmModal } from './ConfirmModal';
+import { PrimaryButton } from './PrimaryButton';
 
 interface LessonBankProps {
   lessons: SavedLesson[];
   onSaveLesson: (lesson: SavedLesson) => void;
   onDeleteLesson: (id: string) => void;
   onToggleFavorite: (id: string) => void;
+  loading?: boolean;
 }
 
 export const LessonBank: React.FC<LessonBankProps> = ({
@@ -30,11 +34,14 @@ export const LessonBank: React.FC<LessonBankProps> = ({
   onSaveLesson,
   onDeleteLesson,
   onToggleFavorite,
+  loading = false,
 }) => {
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(() => loadUiValue('pp:lesson-bank:search', ''));
+  useEffect(() => { saveUiValue('pp:lesson-bank:search', searchTerm); }, [searchTerm]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingLesson, setEditingLesson] = useState<SavedLesson | null>(null);
   const [bnccModalOpen, setBnccModalOpen] = useState(false);
+  const [itemToDelete, setItemToDelete] = useState<SavedLesson | null>(null);
 
   // Form State
   const [name, setName] = useState('');
@@ -131,7 +138,7 @@ export const LessonBank: React.FC<LessonBankProps> = ({
         <button
           id="lesson-bank-new-btn"
           onClick={() => openModal()}
-          className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md shadow-purple-500/20 transition-all"
+          className="min-h-11 px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md shadow-purple-500/20 transition-all"
         >
           <Plus className="w-4 h-4" />
           <span>Cadastrar Nova Aula</span>
@@ -152,7 +159,11 @@ export const LessonBank: React.FC<LessonBankProps> = ({
       </div>
 
       {/* Grid */}
-      {filteredLessons.length === 0 ? (
+      {loading ? (
+<div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm animate-pulse">
+          Carregando…
+        </div>
+      ) : filteredLessons.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm">
           Nenhuma aula encontrada no banco.
         </div>
@@ -177,7 +188,8 @@ export const LessonBank: React.FC<LessonBankProps> = ({
                 <button
                   type="button"
                   onClick={() => onToggleFavorite(l.id)}
-                  className="p-1 rounded text-amber-400 hover:scale-110 transition-transform"
+                  aria-label={l.isFavorite ? 'Remover dos favoritos' : 'Favoritar aula'}
+                  className="min-h-11 min-w-11 p-1 rounded text-amber-400 hover:scale-110 transition-transform flex items-center justify-center"
                 >
                   <Star className={`w-5 h-5 ${l.isFavorite ? 'fill-amber-400' : ''}`} />
                 </button>
@@ -208,15 +220,17 @@ export const LessonBank: React.FC<LessonBankProps> = ({
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => openModal(l)}
-                    className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    className="min-h-11 min-w-11 p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center"
                     title="Editar"
+                    aria-label="Editar aula"
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
                   <button
-                    onClick={() => onDeleteLesson(l.id)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 transition-colors"
+                    onClick={() => setItemToDelete(l)}
+                    className="min-h-11 min-w-11 p-1.5 rounded-lg text-slate-400 hover:text-red-600 transition-colors flex items-center justify-center"
                     title="Excluir"
+                    aria-label="Excluir aula"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -235,7 +249,7 @@ export const LessonBank: React.FC<LessonBankProps> = ({
               <h2 className="font-bold text-base text-slate-900 dark:text-white">
                 {editingLesson ? 'Editar Aula do Banco' : 'Cadastrar Nova Aula'}
               </h2>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+              <button onClick={() => setIsModalOpen(false)} aria-label="Fechar" className="min-h-11 min-w-11 text-slate-400 hover:text-slate-600 flex items-center justify-center">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -300,8 +314,8 @@ export const LessonBank: React.FC<LessonBankProps> = ({
               </div>
 
               <div className="pt-3 border-t flex justify-end gap-2">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 text-xs font-semibold">Cancelar</button>
-                <button type="submit" className="px-5 py-2 text-xs font-semibold bg-purple-600 text-white rounded-xl">Salvar no Banco</button>
+                <button type="button" onClick={() => setIsModalOpen(false)} className="min-h-11 px-4 py-2 text-xs font-semibold">Cancelar</button>
+                <PrimaryButton type="submit">Salvar no Banco</PrimaryButton>
               </div>
             </form>
           </div>
@@ -313,6 +327,17 @@ export const LessonBank: React.FC<LessonBankProps> = ({
         onClose={() => setBnccModalOpen(false)}
         selectedCodes={bnccCodes}
         onSelectCodes={setBnccCodes}
+      />
+
+      <ConfirmModal
+        isOpen={!!itemToDelete}
+        title="Excluir Aula"
+        message={itemToDelete ? <>Tem certeza de que deseja excluir a aula <strong>"{itemToDelete.name}"</strong> do banco?</> : ''}
+        onCancel={() => setItemToDelete(null)}
+        onConfirm={() => {
+          if (itemToDelete) onDeleteLesson(itemToDelete.id);
+          setItemToDelete(null);
+        }}
       />
     </div>
   );

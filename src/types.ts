@@ -97,6 +97,9 @@ export interface WeeklyPlanning {
   };
   createdAt: string;
   updatedAt: string;
+  /** Rascunho gerado pela IA ainda não salvo na nuvem: o editor pede para
+   * conferir as datas antes do primeiro salvamento. */
+  aiDraft?: boolean;
   /** Monotonic client revision used to protect drafts and concurrent saves. */
   localVersion?: number;
   /** Revision last confirmed in Firestore's fragmented format. */
