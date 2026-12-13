@@ -6,3 +6,19 @@ coverage/
 *.log
 .env*
 !.env.example
+# Ícones da logo: gerados no build a partir de scripts/logo-assets/*.b64
+# (o push pelo conector GitHub só transporta texto UTF-8).
+public/logo-planejamento.png
+public/icon-192.png
+public/icon-512.png
+public/apple-touch-icon.png
+public/android-chrome-192x192.png
+public/android-chrome-512x512.png
+public/mstile-310x310.png
+public/favicon-32x32.png
+public/favicon-16x16.png
+public/favicon.ico
+public/pwa-192x192.png
+public/pwa-512x512.png
+public/maskable-192.png
+public/maskable-512.png
