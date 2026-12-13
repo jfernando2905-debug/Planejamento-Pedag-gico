@@ -56,6 +56,9 @@ import { AiAssistantModal } from './components/AiAssistantModal';
 import { PwaInstallModal } from './components/PwaInstallModal';
 import { PwaReloadPrompt } from './components/PwaReloadPrompt';
 import { LoginGate } from './components/LoginGate';
+import { AccessPending } from './components/AccessPending';
+import { UserManagement } from './components/UserManagement';
+import { ensureAccessProfile, isAdminProfile, type AccessProfile } from './lib/access';
 import { getWeekDates, buildDefaultRoutineForDay } from './lib/dateUtils';
 import { loadUiValue, saveUiValue } from './lib/uiState';
 import { WifiOff } from 'lucide-react';
@@ -128,6 +131,7 @@ const KNOWN_TABS = [
   'banco-materiais',
   'banco-biblico',
   'banco-bncc',
+  'gestao-acessos',
 ] as const;
 
 // Item 3: a aba ativa vive na URL (#/aba), então Voltar/Avançar do navegador
@@ -186,6 +190,15 @@ export default function App() {
   }, []);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
+  // Cadastro fechado: perfil de acesso (users/{uid}) e se o e-mail está
+  // verificado. Sem aprovação do admin (ou sem e-mail verificado) o app
+  // nem assina os dados — mostra a tela de aguardando aprovação. O admin
+  // (José) tem acesso total: aprova acessos e vê/gerencia todos os dados.
+  const [accessProfile, setAccessProfile] = useState<AccessProfile | null>(null);
+  const [emailVerified, setEmailVerified] = useState<boolean>(true);
+  const isAdmin = isAdminProfile(accessProfile);
+  const accessBlocked = !!user && !!accessProfile
+    && (accessProfile.status !== 'approved' || !emailVerified);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     const saved = localStorage.getItem('theme');
     if (saved) return saved === 'dark';
@@ -715,6 +728,47 @@ export default function App() {
           isAnonymous: firebaseUser.isAnonymous
         };
         setUser(uProfile);
+        setEmailVerified(firebaseUser.emailVerified);
+
+        // Cadastro fechado: garante o perfil em users/{uid} (conta nova
+        // nasce pendente; conta antiga nasce aprovada; admin nasce admin).
+        // Sem aprovação (ou sem e-mail verificado) NADA do app é assinado:
+        // nem planejamentos, nem bancos, nem IA — só a tela de aguardando.
+        // Falha ao verificar o perfil trava o acesso (fail-closed): a
+        // pessoa vê a tela de aguardando e pode tentar de novo.
+        const profile = await ensureAccessProfile(firebaseUser).catch((e) => {
+          console.warn('Não foi possível verificar o perfil de acesso:', e);
+          return null;
+        });
+        if (!profile) {
+          setAccessProfile({
+            email: firebaseUser.email || '',
+            displayName: firebaseUser.displayName || 'Professor(a)',
+            photoURL: firebaseUser.photoURL || undefined,
+            role: 'teacher',
+            status: 'pending',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+          setAuthLoading(false);
+          return;
+        }
+        setAccessProfile(profile);
+        if (profile.status !== 'approved' || !firebaseUser.emailVerified) {
+          // Acompanha o pedido em tempo real: quando o admin aprovar, a
+          // tela recarrega sozinha e o app abre.
+          const unsubAccess = onSnapshot(doc(db, 'users', firebaseUser.uid), (snap) => {
+            if (!snap.exists()) return;
+            const data = snap.data() as AccessProfile;
+            setAccessProfile(data);
+            if (data.status === 'approved') {
+              window.location.reload();
+            }
+          }, () => undefined);
+          unsubsRef.current.push(unsubAccess);
+          setAuthLoading(false);
+          return;
+        }
 
         // Restore M4 backups and per-user preferences before listening.
         await restoreDraftBackups(firebaseUser.uid);
@@ -867,6 +921,8 @@ export default function App() {
 
       } else {
         setUser(null);
+        setAccessProfile(null);
+        setEmailVerified(true);
         setPlannings([]);
         setCurrentPlanning(null);
         setPlanningsLoading(false);
@@ -1427,6 +1483,19 @@ export default function App() {
     );
   }
 
+  // Cadastro fechado: sem aprovação do admin (ou sem e-mail verificado),
+  // mostra só a tela de aguardando — nenhum dado do app é carregado.
+  if (accessBlocked && accessProfile) {
+    return (
+      <AccessPending
+        userEmail={user.email}
+        userName={user.displayName || 'Professor(a)'}
+        status={accessProfile.status}
+        emailVerified={emailVerified}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans transition-colors selection:bg-blue-500 selection:text-white">
       
@@ -1523,6 +1592,7 @@ export default function App() {
         activeTab={activeTab}
         setActiveTab={navigateToTab}
         user={user}
+        isAdmin={isAdmin}
         settings={settings}
         onOpenAuth={() => setAuthModalOpen(true)}
         onLogout={() => signOut(auth)}
@@ -1670,6 +1740,10 @@ export default function App() {
 
         {activeTab === 'banco-bncc' && (
           <BnccExplorer />
+        )}
+
+        {activeTab === 'gestao-acessos' && isAdmin && (
+          <UserManagement />
         )}
       </main>
 

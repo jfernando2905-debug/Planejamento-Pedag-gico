@@ -27,6 +27,9 @@ type AuthedRequest = express.Request & {
   user?: { uid: string; email?: string; emailVerified: boolean };
 };
 
+// Cadastro fechado: o administrador do app (mesmo e-mail do app web).
+const ADMIN_EMAIL = "franca.jose.nando@gmail.com";
+
 let adminApp: admin.app.App | null = null;
 let adminInitFailed = false;
 
@@ -51,6 +54,41 @@ function getAdminAuth(): admin.auth.Auth {
     console.error("Falha ao inicializar o firebase-admin:", err);
     throw new Error("Autenticação do servidor indisponível.");
   }
+}
+
+function getAdminDb(): admin.firestore.Firestore {
+  if (!adminApp) getAdminAuth(); // inicializa o app (ou lança, como requireAuth)
+  return adminApp!.firestore();
+}
+
+// Cadastro fechado: além do token válido, o usuário precisa estar com o
+// acesso aprovado (users/{uid}.status == 'approved'). Sem isso, um usuário
+// pendente poderia usar a IA e o upload só com o token — o banco barra os
+// dados, mas a IA é chamada aqui no servidor e precisa da mesma trava.
+async function requireApprovedAccess(
+  req: express.Request,
+  res: express.Response,
+  next: express.NextFunction,
+) {
+  const user = (req as AuthedRequest).user!;
+  // O admin passa direto (o perfil dele nasce aprovado, mas a liberação
+  // não depende do documento existir).
+  if (user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()) return next();
+  try {
+    const snap = await getAdminDb().collection("users").doc(user.uid).get();
+    if (snap.exists && snap.data()?.status === "approved") return next();
+  } catch (err) {
+    console.error(
+      "Falha ao verificar acesso aprovado:",
+      err instanceof Error ? err.message : String(err),
+    );
+    return res
+      .status(503)
+      .json({ error: "Não foi possível verificar seu acesso. Tente novamente." });
+  }
+  return res
+    .status(403)
+    .json({ error: "Seu acesso ainda não foi aprovado pelo administrador." });
 }
 
 async function requireAuth(
@@ -271,6 +309,7 @@ const PROMPT_INJECTION_GUARD =
 app.post(
   "/api/ai/generate-lesson",
   requireAuth,
+  requireApprovedAccess,
   rateLimit(AI_RATE_LIMIT_PER_HOUR),
   async (req, res) => {
     try {
@@ -329,6 +368,7 @@ Tema sugerido: ${theme || "Lúdico"}`;
 app.post(
   "/api/ai/generate-routine-item",
   requireAuth,
+  requireApprovedAccess,
   rateLimit(AI_RATE_LIMIT_PER_HOUR),
   async (req, res) => {
     try {
@@ -379,6 +419,7 @@ Faixa Etária: ${ageGroup || "Crianças pequenas (4 a 5 anos - EI03)"}`;
 app.post(
   "/api/ai/suggest-bncc",
   requireAuth,
+  requireApprovedAccess,
   rateLimit(AI_RATE_LIMIT_PER_HOUR),
   async (req, res) => {
     try {
@@ -452,6 +493,7 @@ Analise o contexto pedagógico e retorne os 3 a 4 códigos oficiais da BNCC mais
 app.post(
   "/api/ai/generate-planning",
   requireAuth,
+  requireApprovedAccess,
   rateLimit(AI_RATE_LIMIT_PER_HOUR),
   async (req, res) => {
     try {
@@ -573,6 +615,7 @@ Professor(a): ${teacher || "Profe Camila"}`;
 app.post(
   "/api/cloudinary-signature",
   requireAuth,
+  requireApprovedAccess,
   rateLimit(SIGNATURE_RATE_LIMIT_PER_HOUR),
   (req, res) => {
     const apiKey = process.env.CLOUDINARY_API_KEY;

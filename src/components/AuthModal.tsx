@@ -6,7 +6,8 @@ import {
   googleAuthErrorMessage,
   signInWithEmailAndPassword, 
   createUserWithEmailAndPassword,
-  sendPasswordResetEmail
+  sendPasswordResetEmail,
+  sendEmailVerification
 } from '../lib/firebase';
 
 interface AuthModalProps {
@@ -84,7 +85,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
       setLoading(true);
       setError('');
       if (isSignUp) {
-        await createUserWithEmailAndPassword(auth, email, password);
+        // Cadastro fechado: a conta é criada, mas só entra no app depois
+        // que o administrador aprovar. O e-mail de verificação é enviado
+        // aqui porque o banco exige e-mail verificado para liberar os dados.
+        const credential = await createUserWithEmailAndPassword(auth, email, password);
+        try {
+          await sendEmailVerification(credential.user);
+        } catch {
+          // O pedido de acesso continua valendo; a verificação pode ser
+          // reenviada na tela de aguardando aprovação.
+        }
       } else {
         await signInWithEmailAndPassword(auth, email, password);
       }
@@ -127,7 +137,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
             <LogIn className="w-6 h-6" />
           </div>
           <h2 className="text-xl font-bold text-slate-900 dark:text-white">
-            {isSignUp ? 'Criar Conta de Professor' : 'Acessar Planejamento Pedagógico'}
+            {isSignUp ? 'Solicitar Acesso' : 'Acessar Planejamento Pedagógico'}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Seus planejamentos ficarão salvos com segurança na nuvem Firebase.
@@ -222,7 +232,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
             disabled={loading}
             className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition-colors shadow-md shadow-blue-500/20"
           >
-            {loading ? 'Carregando...' : isSignUp ? 'Cadastrar' : 'Entrar'}
+            {loading ? 'Carregando...' : isSignUp ? 'Enviar solicitação de acesso' : 'Entrar'}
           </button>
         </form>
 
@@ -233,7 +243,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, onSuccess
             onClick={() => setIsSignUp(!isSignUp)}
             className="text-blue-600 dark:text-blue-400 hover:underline font-medium"
           >
-            {isSignUp ? 'Já tem conta? Entrar' : 'Não tem conta? Cadastrar'}
+            {isSignUp ? 'Já tem conta? Entrar' : 'Não tem conta? Solicitar acesso'}
           </button>
         </div>
       </div>

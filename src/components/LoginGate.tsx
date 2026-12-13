@@ -12,15 +12,16 @@ import {
   Library, 
   ShieldCheck 
 } from 'lucide-react';
-import { 
-  auth, 
+import {
+  auth,
   signInWithGoogle,
   googleAuthErrorMessage,
   consumeGoogleRedirectResult,
   GOOGLE_REDIRECT_ERROR_KEY,
-  signInWithEmailAndPassword, 
+  signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
-  sendPasswordResetEmail
+  sendPasswordResetEmail,
+  sendEmailVerification
 } from '../lib/firebase';
 
 interface LoginGateProps {
@@ -115,7 +116,17 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
       setLoading(true);
       setError('');
       if (isSignUp) {
-        await createUserWithEmailAndPassword(auth, email, password);
+        // Cadastro fechado: a conta é criada, mas só entra no app depois
+        // que o administrador aprovar (o App mostra a tela de aguardando
+        // aprovação). O e-mail de verificação é enviado aqui porque o
+        // banco exige e-mail verificado para liberar os dados.
+        const credential = await createUserWithEmailAndPassword(auth, email, password);
+        try {
+          await sendEmailVerification(credential.user);
+        } catch {
+          // O pedido de acesso continua valendo; a verificação pode ser
+          // reenviada na tela de aguardando aprovação.
+        }
       } else {
         await signInWithEmailAndPassword(auth, email, password);
       }
@@ -249,10 +260,12 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
                   <LogIn className="w-6 h-6" />
                 </div>
                 <h3 className="text-xl font-bold text-slate-900 dark:text-white">
-                  {isSignUp ? 'Criar Nova Conta' : 'Entrar no Aplicativo'}
+                  {isSignUp ? 'Solicitar Acesso' : 'Entrar no Aplicativo'}
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Identifique-se para acessar seus planejamentos
+                  {isSignUp
+                    ? 'O cadastro é fechado: seu pedido vai para o administrador aprovar.'
+                    : 'Identifique-se para acessar seus planejamentos'}
                 </p>
               </div>
 
@@ -286,6 +299,10 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
                 </svg>
                 <span>Entrar com o Google</span>
               </button>
+
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center -mt-2 mb-4 leading-relaxed">
+                Primeiro acesso com Google? Sua conta será criada e aguardará a aprovação do administrador.
+              </p>
 
               <div className="relative my-4">
                 <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-200 dark:border-slate-800" /></div>
@@ -344,7 +361,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
                   disabled={loading}
                   className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm transition-colors shadow-md shadow-blue-500/20"
                 >
-                  {loading ? 'Entrando...' : isSignUp ? 'Criar Minha Conta' : 'Entrar no Sistema'}
+                  {loading ? 'Entrando...' : isSignUp ? 'Enviar solicitação de acesso' : 'Entrar no Sistema'}
                 </button>
               </form>
 
@@ -356,7 +373,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
                   onClick={() => setIsSignUp(!isSignUp)}
                   className="text-blue-600 dark:text-blue-400 hover:underline font-semibold"
                 >
-                  {isSignUp ? 'Já possui conta? Clique aqui para entrar' : 'Não tem conta? Cadastrar-se gratuitamente'}
+                  {isSignUp ? 'Já possui conta? Clique aqui para entrar' : 'Não tem conta? Solicitar acesso'}
                 </button>
               </div>
 

@@ -12,6 +12,7 @@ import {
   Sparkles, 
   Moon, 
   Sun, 
+  ShieldCheck,
   User as UserIcon, 
   LogOut, 
   Download,
@@ -25,6 +26,7 @@ interface SidebarProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
   user: UserProfile | null;
+  isAdmin?: boolean;
   settings: SchoolSettings | null;
   onOpenAuth: () => void;
   onLogout: () => void;
@@ -41,6 +43,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   setActiveTab,
   user,
+  isAdmin,
   settings,
   onOpenAuth,
   onLogout,
@@ -73,7 +76,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: 'banco-brincadeiras', label: 'Brincadeiras e Jogos', icon: Gamepad2, color: 'text-cyan-600 dark:text-cyan-400' },
         { id: 'banco-bncc', label: 'Consulta BNCC', icon: FileText, color: 'text-sky-600 dark:text-sky-400' },
       ]
-    }
+    },
+    // Gestão de Acessos: só o administrador vê (cadastro fechado).
+    ...(isAdmin ? [{
+      title: 'ADMINISTRAÇÃO',
+      items: [
+        { id: 'gestao-acessos', label: 'Gestão de Acessos', icon: ShieldCheck, color: 'text-purple-600 dark:text-purple-400' },
+      ]
+    }] : [])
   ];
 
   const handleSelectTab = (tabId: string) => {

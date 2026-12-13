@@ -19,16 +19,41 @@ service cloud.firestore {
       return isVerified() && request.auth.uid == userId;
     }
 
-    // Dono do documento já existente (leitura/update/delete).
-    function isDocOwner() {
-      return isVerified() && resource.data.userId == request.auth.uid;
+    // Administrador do app: o José, pelo e-mail. Ele gerencia SÓ o acesso
+    // (ler perfis e aprovar/recusar) — não ganha acesso aos dados de ninguém.
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'franca.jose.nando@gmail.com';
     }
 
-    // Dono do documento que está sendo criado.
-    function isNewDocOwner() {
+    // Acesso aprovado: e-mail verificado + perfil em users/{uid} com
+    // status 'approved'. É a trava do cadastro fechado — pendente e
+    // recusado não leem nem escrevem nenhum dado do app. Se o perfil não
+    // existe, get().data falha e a regra nega (fail-closed).
+    function isApproved() {
       return isVerified()
-        && request.resource.data.userId is string
-        && request.resource.data.userId == request.auth.uid;
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'approved';
+    }
+
+    // Dono do documento já existente (leitura/update/delete) — ou o admin,
+    // que tem acesso total a todos os dados (ver e gerenciar tudo).
+    function isDocOwner() {
+      return isAdmin() || (isApproved() && resource.data.userId == request.auth.uid);
+    }
+
+    // Dono do documento que está sendo criado — ou o admin, que pode criar
+    // dados em nome de qualquer professora.
+    function isNewDocOwner() {
+      return (isAdmin() && request.resource.data.userId is string)
+        || (isApproved()
+          && request.resource.data.userId is string
+          && request.resource.data.userId == request.auth.uid);
+    }
+
+    // O dono escreve só os próprios dados; o admin escreve os dados de
+    // qualquer professora (acesso total). Usado nas validações de formato.
+    function isDataOwner(d) {
+      return d.userId is string && (d.userId == request.auth.uid || isAdmin());
     }
 
     // Validação de formato (M1): só os campos conhecidos, com tipos e
@@ -39,16 +64,52 @@ service cloud.firestore {
     // nem escrita — a brecha `!('userId' in resource.data)` foi removida
     // (C2/C3); se existir algum, o admin precisa atribuir o dono via console.
 
-    // Users collection — perfil da própria usuária.
+    // Users collection — perfil de acesso (users/{uid}):
+    //   { email, displayName, photoURL?, role: 'admin' | 'teacher',
+    //     status: 'pending' | 'approved' | 'denied', createdAt, updatedAt }
+    // Conta nova nasce 'pending' (o dono nunca aprova a si mesmo); o admin
+    // nasce 'approved' com papel 'admin'. O admin lê todos os perfis e só
+    // muda status/papel; o dono lê o próprio perfil e só edita os dados
+    // de perfil (nome/foto), nunca status ou papel.
+    function validAccessProfile(d) {
+      return d.keys().hasOnly(['email', 'displayName', 'photoURL', 'role', 'status', 'createdAt', 'updatedAt'])
+        && d.email is string && d.email == request.auth.token.email
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 100
+        && (!('photoURL' in d) || d.photoURL is string)
+        && d.role in ['teacher', 'admin']
+        && d.status in ['pending', 'approved', 'denied']
+        && (!('createdAt' in d) || d.createdAt is string || d.createdAt is timestamp)
+        && (!('updatedAt' in d) || d.updatedAt is string || d.updatedAt is timestamp);
+    }
+
+    function validNewAccessProfile(d) {
+      return validAccessProfile(d)
+        && (d.status == 'pending'
+          || (isAdmin() && d.status == 'approved' && d.role == 'admin'));
+    }
+
+    function validAdminAccessUpdate(old, next) {
+      return next.diff(old).affectedKeys().hasOnly(['status', 'role', 'updatedAt'])
+        && validAccessProfile(next);
+    }
+
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow get: if (isAuthenticated() && request.auth.uid == userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAuthenticated() && request.auth.uid == userId && validNewAccessProfile(request.resource.data);
+      allow update: if (isAdmin() && validAdminAccessUpdate(resource.data, request.resource.data))
+        || (isAuthenticated() && request.auth.uid == userId
+          && request.resource.data.status == resource.data.status
+          && request.resource.data.role == resource.data.role
+          && validAccessProfile(request.resource.data));
+      allow delete: if false;
     }
 
     // Settings collection (keyed by userId or settingId with userId)
     match /settings/{settingId} {
-      allow read, delete: if isVerified() && (request.auth.uid == settingId || (resource != null && resource.data.userId == request.auth.uid));
-      allow create: if isVerified() && (request.auth.uid == settingId || request.resource.data.userId == request.auth.uid);
-      allow update: if isVerified() && (request.auth.uid == settingId || (resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid));
+      allow read, delete: if isAdmin() || (isApproved() && (request.auth.uid == settingId || (resource != null && resource.data.userId == request.auth.uid)));
+      allow create: if isAdmin() || (isApproved() && (request.auth.uid == settingId || request.resource.data.userId == request.auth.uid));
+      allow update: if isAdmin() || (isApproved() && (request.auth.uid == settingId || (resource.data.userId == request.auth.uid && request.resource.data.userId == request.auth.uid)));
     }
 
     // Validação leve do planejamento (M1): só os campos que o cliente
@@ -57,7 +118,7 @@ service cloud.firestore {
     // profundidade aqui — o isolamento por dono é a trava principal.
     function validPlanning(d) {
       return d.keys().hasOnly(['id', 'userId', 'schoolName', 'className', 'year', 'teacher', 'period', 'week', 'startDate', 'endDate', 'generalTheme', 'project', 'bookWorked', 'generalNotes', 'days', 'createdAt', 'updatedAt', 'localVersion', 'remoteRevision', 'storageFormat'])
-        && d.userId is string && d.userId == request.auth.uid
+        && isDataOwner(d)
         && (!('className' in d) || (d.className is string && d.className.size() <= 100))
         && (!('schoolName' in d) || (d.schoolName is string && d.schoolName.size() <= 200))
         && (!('teacher' in d) || (d.teacher is string && d.teacher.size() <= 100))
@@ -73,7 +134,7 @@ service cloud.firestore {
 
     // Plannings collection - Strict User Isolation
     match /plannings/{planningId} {
-      allow read, delete: if isVerified() && (resource == null || resource.data.userId == request.auth.uid);
+      allow read, delete: if isAdmin() || (isApproved() && (resource == null || resource.data.userId == request.auth.uid));
       allow create: if isNewDocOwner() && validPlanning(request.resource.data);
       allow update: if isDocOwner()
         && request.resource.data.userId == resource.data.userId
@@ -84,10 +145,12 @@ service cloud.firestore {
       // getAfter supports the first atomic save, when the parent and its days
       // are created together in the same batch.
       match /days/{dayId} {
-        allow read: if isVerified()
-          && get(/databases/$(database)/documents/plannings/$(planningId)).data.userId == request.auth.uid;
-        allow create, update, delete: if isVerified()
-          && getAfter(/databases/$(database)/documents/plannings/$(planningId)).data.userId == request.auth.uid;
+        allow read: if isAdmin()
+          || (isApproved()
+            && get(/databases/$(database)/documents/plannings/$(planningId)).data.userId == request.auth.uid);
+        allow create, update, delete: if isAdmin()
+          || (isApproved()
+            && getAfter(/databases/$(database)/documents/plannings/$(planningId)).data.userId == request.auth.uid);
       }
     }
 
@@ -99,7 +162,7 @@ service cloud.firestore {
 
     function validLesson(d) {
       return d.keys().hasOnly(['id', 'userId', 'name', 'subject', 'theme', 'objectives', 'bnccCodes', 'development', 'materials', 'games', 'notes', 'images', 'isFavorite', 'createdAt', 'updatedAt'])
-        && d.userId is string && d.userId == request.auth.uid
+        && isDataOwner(d)
         && (!('name' in d) || (d.name is string && d.name.size() >= 1 && d.name.size() <= 200))
         && (!('subject' in d) || (d.subject is string && d.subject.size() <= 100))
         && (!('theme' in d) || (d.theme is string && d.theme.size() <= 200))
@@ -129,7 +192,7 @@ service cloud.firestore {
 
     function validStory(d) {
       return d.keys().hasOnly(['id', 'userId', 'title', 'author', 'description', 'objectives', 'ageRange', 'imageUrl', 'isFavorite', 'createdAt', 'updatedAt'])
-        && d.userId is string && d.userId == request.auth.uid
+        && isDataOwner(d)
         && (!('title' in d) || (d.title is string && d.title.size() >= 1 && d.title.size() <= 200))
         && (!('author' in d) || (d.author is string && d.author.size() <= 200))
         && (!('description' in d) || (d.description is string && d.description.size() <= 20000))
@@ -155,7 +218,7 @@ service cloud.firestore {
 
     function validSong(d) {
       return d.keys().hasOnly(['id', 'userId', 'name', 'author', 'youtubeUrl', 'objective', 'notes', 'isFavorite', 'createdAt', 'updatedAt'])
-        && d.userId is string && d.userId == request.auth.uid
+        && isDataOwner(d)
         && (!('name' in d) || (d.name is string && d.name.size() >= 1 && d.name.size() <= 200))
         && (!('author' in d) || (d.author is string && d.author.size() <= 200))
         && (!('youtubeUrl' in d) || (d.youtubeUrl is string && d.youtubeUrl.size() <= 2000))
@@ -180,7 +243,7 @@ service cloud.firestore {
 
     function validGame(d) {
       return d.keys().hasOnly(['id', 'userId', 'name', 'category', 'materials', 'description', 'objectives', 'ageRange', 'imageUrl', 'isFavorite', 'createdAt', 'updatedAt'])
-        && d.userId is string && d.userId == request.auth.uid
+        && isDataOwner(d)
         && (!('name' in d) || (d.name is string && d.name.size() >= 1 && d.name.size() <= 200))
         && (!('category' in d) || (d.category is string && d.category.size() <= 100))
         && (!('materials' in d) || (d.materials is string && d.materials.size() <= 10000))
@@ -207,7 +270,7 @@ service cloud.firestore {
 
     function validBibleLesson(d) {
       return d.keys().hasOnly(['id', 'userId', 'title', 'passage', 'principle', 'keyVerse', 'objectives', 'ageRange', 'materials', 'development', 'imageUrl', 'isFavorite', 'createdAt', 'updatedAt'])
-        && d.userId is string && d.userId == request.auth.uid
+        && isDataOwner(d)
         && (!('title' in d) || (d.title is string && d.title.size() >= 1 && d.title.size() <= 200))
         && (!('passage' in d) || (d.passage is string && d.passage.size() <= 500))
         && (!('principle' in d) || (d.principle is string && d.principle.size() <= 10000))
@@ -236,7 +299,7 @@ service cloud.firestore {
 
     function validMaterial(d) {
       return d.keys().hasOnly(['id', 'userId', 'name', 'category', 'createdAt', 'updatedAt'])
-        && d.userId is string && d.userId == request.auth.uid
+        && isDataOwner(d)
         && (!('name' in d) || (d.name is string && d.name.size() >= 1 && d.name.size() <= 200))
         && (!('category' in d) || (d.category is string && d.category.size() <= 100))
         && (!('id' in d) || (d.id is string && d.id.size() <= 200));
