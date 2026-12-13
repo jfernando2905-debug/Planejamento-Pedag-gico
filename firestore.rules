@@ -151,7 +151,7 @@ service cloud.firestore {
     // gerado pela IA) também são gravados pelo cliente e precisam estar na
     // lista — sem eles, todo save de planejamento seria negado.
     function validPlanning(d) {
-      return d.keys().hasOnly(['id', 'userId', 'schoolName', 'className', 'year', 'teacher', 'period', 'week', 'startDate', 'endDate', 'generalTheme', 'project', 'bookWorked', 'generalNotes', 'days', 'createdAt', 'updatedAt', 'localVersion', 'remoteRevision', 'storageFormat', 'sharedWith', 'sharedByName', 'schemaVersion', 'aiDraft'])
+      return d.keys().hasOnly(['id', 'userId', 'schoolName', 'className', 'year', 'teacher', 'period', 'week', 'startDate', 'endDate', 'generalTheme', 'project', 'bookWorked', 'generalNotes', 'days', 'createdAt', 'updatedAt', 'localVersion', 'remoteRevision', 'storageFormat', 'sharedWith', 'sharedByName', 'schemaVersion', 'aiDraft', 'apostilaId', 'apostilaName'])
         && isDataOwner(d)
         && (!('className' in d) || (d.className is string && d.className.size() <= 100))
         && (!('schoolName' in d) || (d.schoolName is string && d.schoolName.size() <= 200))
@@ -167,7 +167,9 @@ service cloud.firestore {
         && (!('sharedWith' in d) || (d.sharedWith is list && d.sharedWith.size() <= 100))
         && (!('sharedByName' in d) || (d.sharedByName is string && d.sharedByName.size() <= 100))
         && (!('schemaVersion' in d) || d.schemaVersion is number)
-        && (!('aiDraft' in d) || d.aiDraft is bool);
+        && (!('aiDraft' in d) || d.aiDraft is bool)
+        && (!('apostilaId' in d) || (d.apostilaId is string && d.apostilaId.size() <= 200))
+        && (!('apostilaName' in d) || (d.apostilaName is string && d.apostilaName.size() <= 200));
     }
 
     // Plannings collection - Strict User Isolation (com compartilhamento:
@@ -364,6 +366,34 @@ service cloud.firestore {
       allow update: if isDocOwner()
         && request.resource.data.userId == resource.data.userId
         && validMaterial(request.resource.data);
+    }
+
+    // Banco de Apostilas (coleção COMPARTILHADA, sem userId de dona): a
+    // apostila sobe uma vez só (pelo admin) e TODAS as professoras
+    // aprovadas leem o mesmo material. Escrita e exclusão só do admin.
+    // O texto extraído do PDF (searchText) é limitado para o documento
+    // ficar longe do teto de 1 MB do Firestore.
+    function validApostila(d) {
+      return d.keys().hasOnly(['id', 'name', 'fileUrl', 'publicId', 'uploadedBy', 'uploadedByName', 'createdAt', 'updatedAt', 'pageCount', 'fileSize', 'textExtracted', 'searchText'])
+        && (!('id' in d) || (d.id is string && d.id.size() <= 200))
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 200
+        && d.fileUrl is string && d.fileUrl.size() >= 1 && d.fileUrl.size() <= 2000
+        && d.publicId is string && d.publicId.size() >= 1 && d.publicId.size() <= 500
+        && d.uploadedBy is string && d.uploadedBy.size() >= 1
+        && (!('uploadedByName' in d) || (d.uploadedByName is string && d.uploadedByName.size() <= 100))
+        && (!('pageCount' in d) || d.pageCount is number)
+        && (!('fileSize' in d) || d.fileSize is number)
+        && (!('textExtracted' in d) || d.textExtracted is bool)
+        && (!('searchText' in d) || (d.searchText is string && d.searchText.size() <= 300000))
+        && (!('createdAt' in d) || d.createdAt is string || d.createdAt is timestamp)
+        && (!('updatedAt' in d) || d.updatedAt is string || d.updatedAt is timestamp);
+    }
+
+    match /apostilas/{apostilaId} {
+      allow read: if isAdmin() || isApproved();
+      allow create: if isAdmin() && validApostila(request.resource.data);
+      allow update: if isAdmin() && validApostila(request.resource.data);
+      allow delete: if isAdmin();
     }
 
     // BNCC Reference — dados de referência, leitura pública. NENHUM cliente

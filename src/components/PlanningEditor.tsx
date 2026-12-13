@@ -41,7 +41,8 @@ import {
   SchoolSettings,
   SavedLesson,
   Story,
-  BibleLesson
+  BibleLesson,
+  Apostila
 } from '../types';
 import { auth } from '../lib/firebase';
 import { RichTextEditor } from './RichTextEditor';
@@ -82,6 +83,10 @@ interface PlanningEditorProps {
   bibleLessons?: BibleLesson[];
   onClose?: () => void;
   onDiscardChanges?: () => void;
+  // Banco de Apostilas: a lista resolve o link da apostila vinculada
+  // (apostilaId) para o botão "Ver PDF"; desvincular limpa os campos.
+  apostilas?: Apostila[];
+  onUnlinkApostila?: () => void;
   // Item 3: dia ativo controlado pelo App (não zera ao trocar de aba);
   // guarda de "Novo Planejamento" (reusa o modal de alterações não salvas).
   activeDayKey: DayKey;
@@ -167,6 +172,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   bibleLessons = [],
   onClose,
   onDiscardChanges,
+  apostilas = [],
+  onUnlinkApostila,
   activeDayKey,
   onActiveDayChange,
   onDirtyChange,
@@ -1494,6 +1501,40 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Banco de Apostilas: apostila do método vinculada a este planejamento.
+          O link abre o PDF em nova aba; desvincular só limpa os campos. */}
+      {currentPlanning.apostilaId && (
+        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl border border-teal-200 dark:border-teal-900 bg-teal-50 dark:bg-teal-950/40 px-4 py-3 text-xs">
+          <BookOpen className="w-4 h-4 text-teal-600 dark:text-teal-300 shrink-0" />
+          <span className="font-bold text-teal-900 dark:text-teal-100">
+            Apostila: {currentPlanning.apostilaName || 'Apostila do método'}
+          </span>
+          {(() => {
+            const linked = (apostilas || []).find((a) => a.id === currentPlanning.apostilaId);
+            return linked ? (
+              <a
+                href={linked.fileUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="min-h-11 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[11px] flex items-center gap-1.5"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Ver PDF</span>
+              </a>
+            ) : (
+              <span className="text-teal-700 dark:text-teal-300 font-semibold">(apostila removida do banco)</span>
+            );
+          })()}
+          <button
+            type="button"
+            onClick={() => onUnlinkApostila?.()}
+            className="min-h-11 px-3 py-1.5 rounded-lg text-teal-800 dark:text-teal-200 font-bold text-[11px] hover:bg-teal-100 dark:hover:bg-teal-900/60"
+          >
+            Desvincular
+          </button>
+        </div>
+      )}
 
       {/* Days Tabs (Segunda a Sexta) */}
       <div className="space-y-4">

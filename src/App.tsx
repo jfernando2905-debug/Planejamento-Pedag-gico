@@ -36,7 +36,8 @@ import {
   Game, 
   SchoolSettings, 
   UserProfile,
-  BibleLesson
+  BibleLesson,
+  Apostila
 } from './types';
 import { SAMPLE_LESSONS, SAMPLE_STORIES, SAMPLE_SONGS, SAMPLE_GAMES } from './data/sampleData';
 import { SAMPLE_BIBLE_LESSONS } from './data/sampleBibleLessons';
@@ -50,6 +51,8 @@ import { SongBank } from './components/SongBank';
 import { GameBank } from './components/GameBank';
 import { BnccExplorer } from './components/BnccExplorer';
 import { BibleBank } from './components/BibleBank';
+import { ApostilaBank } from './components/ApostilaBank';
+import { deleteApostilaFile } from './lib/apostilas';
 import { AuthModal } from './components/AuthModal';
 import { SettingsModal } from './components/SettingsModal';
 import { AiAssistantModal } from './components/AiAssistantModal';
@@ -134,6 +137,7 @@ const KNOWN_TABS = [
   'banco-materiais',
   'banco-biblico',
   'banco-bncc',
+  'banco-apostilas',
   'gestao-acessos',
 ] as const;
 
@@ -238,6 +242,9 @@ export default function App() {
   const [sharedStories, setSharedStories] = useState<Story[]>([]);
   const [sharedSongs, setSharedSongs] = useState<Song[]>([]);
   const [sharedPlannings, setSharedPlannings] = useState<WeeklyPlanning[]>([]);
+  // Banco de Apostilas: coleção COMPARTILHADA (sem filtro por userId) —
+  // todas as professoras aprovadas leem as mesmas apostilas do método.
+  const [apostilas, setApostilas] = useState<Apostila[]>([]);
 
   // Conta nova começa com os dados pré-preenchidos VAZIOS: a professora
   // preenche escola, nome, telefone e turma nas configurações. Contas
@@ -524,6 +531,7 @@ export default function App() {
     bibleLessons: 'as aulas bíblicas',
     plannings: 'os planejamentos',
     settings: 'as configurações',
+    apostilas: 'as apostilas',
   };
 
   // A1: seed the example banks in Firestore exactly once, on the user's first
@@ -647,6 +655,40 @@ export default function App() {
       handleFirestoreError(err, OperationType.LIST, `${collectionName}/shared`);
     });
     unsubsRef.current.push(unsub);
+  };
+
+  // Banco de Apostilas: coleção COMPARTILHADA — sem filtro por userId,
+  // todas as professoras aprovadas leem os mesmos documentos (a regra do
+  // Firestore libera a leitura para aprovadas e para o admin). Ordenação
+  // no cliente (a mais recente primeiro), sem orderBy na consulta.
+  const subscribeApostilas = () => {
+    const subscribe = () => {
+      setBanksLoading(prev => ({ ...prev, apostilas: true }));
+      const unsub = onSnapshot(collection(db, 'apostilas'), (snapshot) => {
+        const items: Apostila[] = [];
+        snapshot.forEach(d => items.push({ id: d.id, ...d.data() } as Apostila));
+        items.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+        setApostilas(items);
+        setBanksLoading(prev => ({ ...prev, apostilas: false }));
+        setBankErrors(prev => {
+          if (!prev.apostilas) return prev;
+          const next = { ...prev };
+          delete next.apostilas;
+          return next;
+        });
+      }, (err) => {
+        handleFirestoreError(err, OperationType.LIST, 'apostilas');
+        setBanksLoading(prev => ({ ...prev, apostilas: false }));
+        setBankErrors(prev => ({ ...prev, apostilas: 'Não foi possível carregar as apostilas. Verifique a conexão e tente novamente.' }));
+      });
+      bankUnsubsRef.current.apostilas = unsub;
+      unsubsRef.current.push(unsub);
+      bankRetryRef.current.apostilas = () => {
+        bankUnsubsRef.current.apostilas?.();
+        subscribe();
+      };
+    };
+    subscribe();
   };
 
   // Compartilhamento: planejamentos que outras professoras compartilharam
@@ -980,6 +1022,8 @@ export default function App() {
           subscribeSharedBank<Story>(firebaseUser.uid, 'stories', setSharedStories);
           subscribeSharedBank<Song>(firebaseUser.uid, 'songs', setSharedSongs);
           subscribeSharedPlannings(firebaseUser.uid);
+          // Banco de Apostilas (compartilhado com todas as aprovadas).
+          subscribeApostilas();
         } catch (e) {
           console.warn("Error attaching bank snapshot listeners:", e);
         }
@@ -992,6 +1036,7 @@ export default function App() {
         setSharedStories([]);
         setSharedSongs([]);
         setSharedPlannings([]);
+        setApostilas([]);
         setCurrentPlanning(null);
         setPlanningsLoading(false);
         setBanksLoading({});
@@ -1591,6 +1636,80 @@ export default function App() {
     createNewPlanningNow();
   };
 
+  // Banco de Apostilas: salva a apostila subida pelo admin no banco
+  // compartilhado (o documento; o arquivo já subiu para o Cloudinary).
+  const handleSaveApostila = async (apostila: Apostila) => {
+    setApostilas(prev => {
+      const exists = (prev || []).some(a => a && a.id === apostila.id);
+      const next = exists
+        ? prev.map(a => (a.id === apostila.id ? apostila : a))
+        : [apostila, ...prev];
+      return [...next].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    });
+    if (db && auth.currentUser) {
+      await saveBankDoc('apostilas', apostila, apostila.name);
+    }
+  };
+
+  // Exclui a apostila: primeiro o arquivo no Cloudinary (best-effort, via
+  // servidor), depois o documento. Se a exclusão remota falhar, o item
+  // volta para a lista (mesmo padrão dos outros bancos).
+  const handleDeleteApostila = async (apostila: Apostila) => {
+    const target = apostilas.find(a => a.id === apostila.id);
+    setApostilas(prev => (prev || []).filter(a => a && a.id !== apostila.id));
+    if (auth.currentUser && db) {
+      const fileDeleted = await deleteApostilaFile(apostila.publicId);
+      if (!fileDeleted) {
+        setAppNotice('A apostila foi removida do banco, mas o arquivo pode ter ficado no Cloudinary. O administrador pode apagá-lo por lá.');
+      }
+      await deleteBankDoc('apostilas', apostila.id, apostila.name, () => {
+        if (target) setApostilas(prev => (prev || []).some(a => a.id === apostila.id) ? prev : [...prev, target]);
+      });
+    }
+  };
+
+  // Aplica uma mudança versionada ao planejamento atual (mesmo padrão do
+  // onChangePlanning do editor): bump de localVersion, marca sujo e atualiza
+  // a lista — o save continua sendo feito pelo editor.
+  const applyPlanningUpdate = (updated: WeeklyPlanning) => {
+    const versioned = {
+      ...updated,
+      localVersion: nextLocalVersion(updated),
+      updatedAt: new Date().toISOString(),
+    };
+    dirtyPlanningIdsRef.current.add(versioned.id);
+    currentPlanningRef.current = versioned;
+    setCurrentPlanning(versioned);
+    setPlannings(prev => prev.map(p => p.id === versioned.id ? versioned : p));
+  };
+
+  // "Usar no planejamento": vincula a apostila ao planejamento em edição
+  // (se houver um aberto ou com edição suja, para não descartar nada) ou
+  // cria um planejamento novo já com a apostila vinculada.
+  const handleUseApostilaInPlanning = (apostila: Apostila) => {
+    const activeUid = auth.currentUser?.uid || user?.uid;
+    if (!activeUid) return;
+    if (currentPlanning && (activeTabRef.current === 'novo-planejamento' || editorDirtyRef.current)) {
+      applyPlanningUpdate({ ...currentPlanning, apostilaId: apostila.id, apostilaName: apostila.name });
+      navigateToTab('novo-planejamento');
+      return;
+    }
+    const fresh = createFreshPlanning(activeUid, settings);
+    const withApostila: WeeklyPlanning = { ...fresh, apostilaId: apostila.id, apostilaName: apostila.name };
+    currentPlanningRef.current = withApostila;
+    setCurrentPlanning(withApostila);
+    navigateToTab('novo-planejamento');
+  };
+
+  // Desvincula a apostila do planejamento em edição.
+  const handleUnlinkApostila = () => {
+    if (!currentPlanning?.apostilaId) return;
+    const next = { ...currentPlanning };
+    delete next.apostilaId;
+    delete next.apostilaName;
+    applyPlanningUpdate(next);
+  };
+
   // Discard local unsaved draft changes
   const handleDiscardChanges = () => {
     if (!currentPlanning) return;
@@ -1836,6 +1955,8 @@ export default function App() {
               onSaveStoryToBank={handleSaveStory}
               bibleLessons={visibleBibleLessons}
               onClose={() => navigateToTab('planejamentos')}
+              apostilas={apostilas}
+              onUnlinkApostila={handleUnlinkApostila}
             />
           </PlanningErrorBoundary>
         )}
@@ -1921,6 +2042,17 @@ export default function App() {
 
         {activeTab === 'banco-bncc' && (
           <BnccExplorer />
+        )}
+
+        {activeTab === 'banco-apostilas' && (
+          <ApostilaBank
+            apostilas={apostilas}
+            loading={banksLoading.apostilas}
+            isAdmin={isAdmin}
+            onUseInPlanning={handleUseApostilaInPlanning}
+            onUploadApostila={handleSaveApostila}
+            onDeleteApostila={handleDeleteApostila}
+          />
         )}
 
         {activeTab === 'gestao-acessos' && isAdmin && (

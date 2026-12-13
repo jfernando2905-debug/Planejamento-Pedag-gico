@@ -88,6 +88,10 @@ export interface WeeklyPlanning {
   project?: string; // e.g., "Projeto Identidade e Meio Ambiente"
   bookWorked?: string; // e.g., "A menina e o Barquinho"
   generalNotes?: string;
+  /** Apostila do método vinculada a este planejamento (Banco de Apostilas). */
+  apostilaId?: string;
+  /** Nome da apostila vinculada (para exibir sem precisar carregar o banco). */
+  apostilaName?: string;
   days: {
     segunda: DayPlanning;
     terca: DayPlanning;
@@ -208,4 +212,33 @@ export interface BibleLesson {
   /** Item de exemplo semeado na primeira entrada; não conta como conteúdo real. */
   isSample?: boolean;
   createdAt: string;
+}
+
+/**
+ * Apostila (PDF) do método de ensino — BANCO COMPARTILHADO: a apostila
+ * sobe uma vez só (pelo admin) e TODAS as professoras aprovadas leem o
+ * mesmo material. Não tem `userId` de dona: o documento é do banco, com
+ * `uploadedBy` só para mostrar quem subiu. O texto extraído do PDF
+ * (`searchText`, limitado) é o que alimenta a busca por tema/semana/
+ * atividade sem abrir o PDF. Se o PDF for escaneado (sem texto),
+ * `textExtracted` é false e a apostila serve só para ver/baixar.
+ */
+export interface Apostila {
+  id: string;
+  name: string;
+  /** URL do PDF no Cloudinary (resource_type raw). */
+  fileUrl: string;
+  /** public_id no Cloudinary (para excluir o arquivo). */
+  publicId: string;
+  uploadedBy: string;
+  uploadedByName: string;
+  createdAt: string;
+  updatedAt: string;
+  pageCount: number;
+  /** Tamanho do arquivo em bytes. */
+  fileSize: number;
+  /** false quando o PDF não tem texto (escaneado). */
+  textExtracted: boolean;
+  /** Texto extraído do PDF, limitado — usado só pela busca. */
+  searchText: string;
 }

@@ -13,6 +13,7 @@ import {
   Moon, 
   Sun, 
   ShieldCheck,
+  Files,
   User as UserIcon, 
   LogOut, 
   Download,
@@ -75,6 +76,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         { id: 'banco-musicas', label: 'Músicas e Cantigas', icon: Music, color: 'text-pink-600 dark:text-pink-400' },
         { id: 'banco-brincadeiras', label: 'Brincadeiras e Jogos', icon: Gamepad2, color: 'text-cyan-600 dark:text-cyan-400' },
         { id: 'banco-bncc', label: 'Consulta BNCC', icon: FileText, color: 'text-sky-600 dark:text-sky-400' },
+        { id: 'banco-apostilas', label: 'Banco de Apostilas', icon: Files, color: 'text-teal-600 dark:text-teal-400' },
       ]
     },
     // Gestão de Acessos: só o administrador vê (cadastro fechado).

@@ -656,6 +656,100 @@ app.post(
   },
 );
 
+// ---------------------------------------------------------------------------
+// Assinatura de upload da apostila (PDF) no Cloudinary — Banco de Apostilas
+// ---------------------------------------------------------------------------
+// O PDF vai DIRETO do navegador para o Cloudinary (raw/upload) e NÃO passa
+// pela função serverless (apostilas passam fácil dos 4,5 MB). A assinatura
+// cobre pasta + resource_type=raw + timestamp — SEM upload_preset, porque o
+// preset `planejamento_pedagogico` é de imagens e barraria o PDF. Só o admin
+// recebe assinatura (e-mail do José); sem as chaves do Cloudinary na Vercel,
+// responde 503 e o cliente tenta o preset sem assinatura.
+
+app.post(
+  "/api/cloudinary-signature-apostila",
+  requireAuth,
+  requireApprovedAccess,
+  rateLimit(SIGNATURE_RATE_LIMIT_PER_HOUR),
+  (req, res) => {
+    const user = (req as AuthedRequest).user!;
+    if (user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+      return res.status(403).json({ error: "Só o administrador envia apostilas." });
+    }
+    const apiKey = process.env.CLOUDINARY_API_KEY;
+    const apiSecret = process.env.CLOUDINARY_API_SECRET;
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME || "nfesd7vi";
+    if (!apiKey || !apiSecret) {
+      console.error(
+        "CLOUDINARY_API_KEY/CLOUDINARY_API_SECRET não configuradas no servidor.",
+      );
+      return res
+        .status(503)
+        .json({ error: "Upload de apostilas indisponível no momento." });
+    }
+    const timestamp = Math.floor(Date.now() / 1000);
+    const folder = "planejamento-pedagogico/apostilas";
+    // Parâmetros em ordem alfabética, como exige a assinatura do Cloudinary.
+    const paramsToSign = `folder=${folder}&resource_type=raw&timestamp=${timestamp}`;
+    const signature = crypto
+      .createHmac("sha1", apiSecret)
+      .update(paramsToSign)
+      .digest("hex");
+    res.json({ success: true, signature, timestamp, cloudName, folder, apiKey });
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Exclusão do arquivo da apostila no Cloudinary — Banco de Apostilas
+// ---------------------------------------------------------------------------
+// Só o admin apaga, e só dentro da pasta das apostilas (o publicId é
+// validado no servidor para ninguém apagar outro arquivo da conta).
+// Best-effort: se o Cloudinary falhar, o cliente ainda apaga o documento
+// no Firestore e avisa que o arquivo pode ter ficado por lá.
+
+app.post(
+  "/api/cloudinary-delete",
+  requireAuth,
+  requireApprovedAccess,
+  rateLimit(SIGNATURE_RATE_LIMIT_PER_HOUR),
+  async (req, res) => {
+    const user = (req as AuthedRequest).user!;
+    if (user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+      return res.status(403).json({ error: "Só o administrador exclui apostilas." });
+    }
+    const apiKey = process.env.CLOUDINARY_API_KEY;
+    const apiSecret = process.env.CLOUDINARY_API_SECRET;
+    const cloudName = process.env.CLOUDINARY_CLOUD_NAME || "nfesd7vi";
+    if (!apiKey || !apiSecret) {
+      return res.json({ success: true, cloudinaryDeleted: false });
+    }
+    const publicId = typeof req.body?.publicId === "string" ? req.body.publicId : "";
+    if (!publicId.startsWith("planejamento-pedagogico/apostilas/")) {
+      return res.status(400).json({ error: "Arquivo inválido." });
+    }
+    try {
+      const url =
+        `https://api.cloudinary.com/v1_1/${cloudName}/resources/raw/upload` +
+        `?public_ids=${encodeURIComponent(publicId)}`;
+      const response = await fetch(url, {
+        method: "DELETE",
+        headers: {
+          Authorization:
+            "Basic " + Buffer.from(`${apiKey}:${apiSecret}`).toString("base64"),
+        },
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        deleted?: Record<string, string>;
+      };
+      const deleted = payload.deleted?.[publicId] === "deleted";
+      return res.json({ success: true, cloudinaryDeleted: deleted });
+    } catch (err) {
+      console.error("Falha ao apagar arquivo no Cloudinary:", err instanceof Error ? err.message : String(err));
+      return res.json({ success: true, cloudinaryDeleted: false });
+    }
+  },
+);
+
 // Corpo JSON inválido (ou outro erro do parser) vira JSON, não HTML.
 app.use(
   (
