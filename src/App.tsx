@@ -57,6 +57,8 @@ import { PwaInstallModal } from './components/PwaInstallModal';
 import { PwaReloadPrompt } from './components/PwaReloadPrompt';
 import { LoginGate } from './components/LoginGate';
 import { AccessPending } from './components/AccessPending';
+import { WelcomeTour } from './components/WelcomeTour';
+import { hasSeenWelcomeTour, markWelcomeTourSeen } from './lib/welcomeTour';
 import { UserManagement } from './components/UserManagement';
 import { ensureAccessProfile, isAdminProfile, type AccessProfile } from './lib/access';
 import { shareDoc, shareDocs, sharerDisplayName, unshareDoc } from './lib/sharing';
@@ -322,6 +324,11 @@ export default function App() {
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
   const [pwaModalOpen, setPwaModalOpen] = useState(false);
+
+  // Tour guiado de primeiro acesso (modal em cartões): aparece uma única
+  // vez por usuário aprovado. A flag é por UID, no localStorage.
+  const [tourOpen, setTourOpen] = useState(false);
+  const tourCheckedUidRef = useRef<string | null>(null);
 
   // Item 3: com um modal global aberto, Voltar fecha o modal em vez de
   // trocar de aba. Cada abertura empilha uma entrada; cada Voltar fecha
@@ -998,6 +1005,26 @@ export default function App() {
       unsubsRef.current = [];
     };
   }, []);
+
+  // Tour de primeiro acesso: só para usuário aprovado (e com e-mail
+  // verificado). Quem está pendente nunca chega aqui — a tela de
+  // aguardando retorna antes. Roda uma vez por login (o ref evita reabrir
+  // ao trocar de aba ou ao atualizar os dados).
+  useEffect(() => {
+    if (authLoading || !user || !accessProfile) return;
+    if (accessProfile.status !== 'approved' || !emailVerified) return;
+    if (tourCheckedUidRef.current === user.uid) return;
+    tourCheckedUidRef.current = user.uid;
+    if (!hasSeenWelcomeTour(user.uid)) {
+      setTourOpen(true);
+    }
+  }, [authLoading, user, accessProfile, emailVerified]);
+
+  const handleCloseTour = () => {
+    const uid = auth.currentUser?.uid || user?.uid;
+    if (uid) markWelcomeTourSeen(uid);
+    setTourOpen(false);
+  };
 
   // Persist every edit locally before it can be replaced by a remote snapshot.
   useEffect(() => {
@@ -1920,6 +1947,17 @@ export default function App() {
         onClose={() => setSettingsModalOpen(false)}
         settings={settings}
         onSaveSettings={handleSaveSettings}
+        onShowTour={() => {
+          setSettingsModalOpen(false);
+          setTourOpen(true);
+        }}
+      />
+
+      <WelcomeTour
+        isOpen={tourOpen}
+        isAdmin={isAdmin}
+        userName={user.displayName}
+        onClose={handleCloseTour}
       />
 
       <AiAssistantModal
