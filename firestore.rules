@@ -19,8 +19,9 @@ service cloud.firestore {
       return isVerified() && request.auth.uid == userId;
     }
 
-    // Administrador do app: o José, pelo e-mail. Ele gerencia SÓ o acesso
-    // (ler perfis e aprovar/recusar) — não ganha acesso aos dados de ninguém.
+    // Administrador do app: o José, pelo e-mail. Ele tem ACESSO TOTAL:
+    // aprova/recusa acessos E lê/escreve todos os dados de todas as
+    // professoras (ver e gerenciar tudo).
     function isAdmin() {
       return isAuthenticated()
         && request.auth.token.email == 'franca.jose.nando@gmail.com';
