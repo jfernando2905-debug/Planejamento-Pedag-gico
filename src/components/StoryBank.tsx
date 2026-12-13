@@ -1,25 +1,38 @@
 import React, { useState, useEffect } from 'react';
-import { Search, BookMarked, Plus, Star, Trash2, Edit2, X, Image as ImageIcon } from 'lucide-react';
+import { Search, BookMarked, Plus, Star, Trash2, Edit2, X, Image as ImageIcon, Share2, Copy, Users } from 'lucide-react';
 import { Story } from '../types';
 import { loadUiValue, saveUiValue } from '../lib/uiState';
 import { auth } from '../lib/firebase';
 import { ImageUploader } from './ImageUploader';
 import { ConfirmModal } from './ConfirmModal';
 import { PrimaryButton } from './PrimaryButton';
+import { ShareModal } from './ShareModal';
 
 interface StoryBankProps {
   stories: Story[];
   onSaveStory: (story: Story) => void;
   onDeleteStory: (id: string) => void;
   loading?: boolean;
+  /** UID de quem está logado — para distinguir as próprias histórias das recebidas. */
+  currentUserId?: string;
+  /** Compartilha UMA história com as professoras escolhidas. */
+  onShareItem?: (story: Story, recipientUids: string[]) => Promise<void>;
+  /** Para de compartilhar UMA história. */
+  onUnshareItem?: (story: Story) => Promise<void>;
+  /** Compartilha TODAS as histórias do banco com as professoras escolhidas. */
+  onShareWholeBank?: (recipientUids: string[]) => Promise<void>;
+  /** Salva uma cópia editável de uma história recebida no próprio banco. */
+  onCopyShared?: (story: Story) => void;
 }
 
-export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory, onDeleteStory, loading = false }) => {
+export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory, onDeleteStory, loading = false, currentUserId, onShareItem, onUnshareItem, onShareWholeBank, onCopyShared }) => {
   const [searchTerm, setSearchTerm] = useState(() => loadUiValue('pp:story-bank:search', ''));
   useEffect(() => { saveUiValue('pp:story-bank:search', searchTerm); }, [searchTerm]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingStory, setEditingStory] = useState<Story | null>(null);
   const [itemToDelete, setItemToDelete] = useState<Story | null>(null);
+  const [sharingStory, setSharingStory] = useState<Story | null>(null);
+  const [sharingWholeBank, setSharingWholeBank] = useState(false);
 
   const [title, setTitle] = useState('');
   const [author, setAuthor] = useState('');
@@ -88,13 +101,25 @@ export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory,
           <p className="text-xs text-slate-500">Cadastre livros infantis, autores e objetivos de contação de história.</p>
         </div>
 
-        <button
-          onClick={() => openModal()}
-          className="min-h-11 px-4 py-2.5 rounded-xl bg-amber-600 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Nova História</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onShareWholeBank && safeStories.some(s => s && s.userId === currentUserId && !s.isSample) && (
+            <button
+              onClick={() => setSharingWholeBank(true)}
+              className="min-h-11 px-4 py-2.5 rounded-xl border border-amber-600 text-amber-700 dark:text-amber-400 font-bold text-xs sm:text-sm flex items-center gap-2"
+              title="Compartilhar todas as histórias do banco com professoras escolhidas"
+            >
+              <Users className="w-4 h-4" />
+              <span>Compartilhar banco</span>
+            </button>
+          )}
+          <button
+            onClick={() => openModal()}
+            className="min-h-11 px-4 py-2.5 rounded-xl bg-amber-600 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nova História</span>
+          </button>
+        </div>
       </div>
 
       <div className="relative">
@@ -118,7 +143,11 @@ export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory,
         </div>
       ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-        {filtered.map(s => (
+        {filtered.map(s => {
+          // Recebida de outra professora: somente leitura, com o nome de quem compartilhou.
+          const isSharedWithMe = !!currentUserId && s.userId !== currentUserId;
+          const sharedCount = (s.sharedWith || []).length;
+          return (
           <div key={s.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm flex flex-col justify-between space-y-3">
             <div>
               {s.imageUrl ? (
@@ -129,17 +158,44 @@ export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory,
                 </div>
               )}
               <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">{s.ageRange}</span>
+              {isSharedWithMe && (
+                <span className="ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
+                  Compartilhado por {s.sharedByName || 'outra professora'}
+                </span>
+              )}
+              {!isSharedWithMe && sharedCount > 0 && (
+                <span className="ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
+                  Compartilhado com {sharedCount === 1 ? '1 professora' : `${sharedCount} professoras`}
+                </span>
+              )}
               <h3 className="font-bold text-base text-slate-900 dark:text-white mt-1">{s.title}{s.isSample && <span className="ml-2 align-middle text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}</h3>
               <p className="text-xs text-slate-500 font-medium">{s.author}</p>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-2 line-clamp-3">{s.description}</p>
             </div>
 
             <div className="pt-2 border-t flex justify-end gap-1">
-              <button onClick={() => openModal(s)} aria-label="Editar história" className="min-h-11 min-w-11 p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg flex items-center justify-center"><Edit2 className="w-4 h-4" /></button>
-              <button onClick={() => setItemToDelete(s)} aria-label="Excluir história" className="min-h-11 min-w-11 p-1.5 text-slate-400 hover:text-red-600 rounded-lg flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
+              {isSharedWithMe ? (
+                <button
+                  onClick={() => onCopyShared?.(s)}
+                  className="min-h-11 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] flex items-center gap-1.5"
+                  title="Salvar uma cópia desta história no meu banco (para editar)"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Salvar no meu banco</span>
+                </button>
+              ) : (
+                <>
+                  {onShareItem && !s.isSample && (
+                    <button onClick={() => setSharingStory(s)} aria-label="Compartilhar história" title="Compartilhar com outra professora" className="min-h-11 min-w-11 p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg flex items-center justify-center"><Share2 className="w-4 h-4" /></button>
+                  )}
+                  <button onClick={() => openModal(s)} aria-label="Editar história" className="min-h-11 min-w-11 p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg flex items-center justify-center"><Edit2 className="w-4 h-4" /></button>
+                  <button onClick={() => setItemToDelete(s)} aria-label="Excluir história" className="min-h-11 min-w-11 p-1.5 text-slate-400 hover:text-red-600 rounded-lg flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
+                </>
+              )}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
       )}
 
@@ -152,6 +208,24 @@ export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory,
           if (itemToDelete) onDeleteStory(itemToDelete.id);
           setItemToDelete(null);
         }}
+      />
+
+      <ShareModal
+        isOpen={!!sharingStory || sharingWholeBank}
+        title={sharingWholeBank ? 'Compartilhar banco de histórias' : 'Compartilhar história'}
+        itemLabel={
+          sharingWholeBank
+            ? `Todas as ${safeStories.filter(s => s && s.userId === currentUserId && !s.isSample).length} histórias do banco`
+            : sharingStory ? `"${sharingStory.title}"` : ''
+        }
+        initialSharedWith={sharingWholeBank ? [] : (sharingStory?.sharedWith || [])}
+        currentUserId={currentUserId}
+        onSave={async (uids) => {
+          if (sharingWholeBank) await onShareWholeBank?.(uids);
+          else if (sharingStory) await onShareItem?.(sharingStory, uids);
+        }}
+        onUnshare={sharingStory && !sharingWholeBank ? async () => { await onUnshareItem?.(sharingStory); } : undefined}
+        onClose={() => { setSharingStory(null); setSharingWholeBank(false); }}
       />
 
       {isModalOpen && (

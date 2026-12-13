@@ -59,6 +59,7 @@ import { LoginGate } from './components/LoginGate';
 import { AccessPending } from './components/AccessPending';
 import { UserManagement } from './components/UserManagement';
 import { ensureAccessProfile, isAdminProfile, type AccessProfile } from './lib/access';
+import { shareDoc, shareDocs, sharerDisplayName, unshareDoc } from './lib/sharing';
 import { getWeekDates, buildDefaultRoutineForDay } from './lib/dateUtils';
 import { loadUiValue, saveUiValue } from './lib/uiState';
 import { WifiOff } from 'lucide-react';
@@ -230,6 +231,11 @@ export default function App() {
   const [songs, setSongs] = useState<Song[]>([]);
   const [games, setGames] = useState<Game[]>([]);
   const [bibleLessons, setBibleLessons] = useState<BibleLesson[]>([]);
+  // Compartilhamento: itens que outras professoras compartilharam comigo
+  // (somente leitura — a cópia editável é feita com "Salvar no meu banco").
+  const [sharedStories, setSharedStories] = useState<Story[]>([]);
+  const [sharedSongs, setSharedSongs] = useState<Song[]>([]);
+  const [sharedPlannings, setSharedPlannings] = useState<WeeklyPlanning[]>([]);
 
   // Conta nova começa com os dados pré-preenchidos VAZIOS: a professora
   // preenche escola, nome, telefone e turma nas configurações. Contas
@@ -617,6 +623,54 @@ export default function App() {
     subscribe();
   };
 
+  // Compartilhamento: segunda escuta por banco — só os itens que outras
+  // professoras compartilharam comigo (sharedWith contém meu uid). A regra
+  // do Firestore libera a leitura só para os destinatários (e o admin).
+  const subscribeSharedBank = <T extends { id: string }>(
+    uid: string,
+    collectionName: string,
+    setter: React.Dispatch<React.SetStateAction<T[]>>,
+  ) => {
+    const sharedQuery = query(collection(db, collectionName), where('sharedWith', 'array-contains', uid));
+    const unsub = onSnapshot(sharedQuery, (snapshot) => {
+      const items: T[] = [];
+      snapshot.forEach(d => items.push({ id: d.id, ...d.data() } as T));
+      setter(items);
+    }, (err) => {
+      handleFirestoreError(err, OperationType.LIST, `${collectionName}/shared`);
+    });
+    unsubsRef.current.push(unsub);
+  };
+
+  // Compartilhamento: planejamentos que outras professoras compartilharam
+  // comigo. Hidrata os dias como a escuta dos próprios planejamentos, mas
+  // sem rascunhos locais nem recuperação — é só leitura.
+  const subscribeSharedPlannings = (uid: string) => {
+    const sharedQuery = query(collection(db, 'plannings'), where('sharedWith', 'array-contains', uid));
+    const unsub = onSnapshot(sharedQuery, async (snapshot) => {
+      const loaded: WeeklyPlanning[] = [];
+      await Promise.all(snapshot.docs.map(async (docSnap) => {
+        const root = docSnap.data() as WeeklyPlanning & { storageFormat?: string };
+        if (root.storageFormat === 'fragmented') {
+          const daySnapshot = await getDocs(collection(docSnap.ref, 'days'));
+          const days = Object.fromEntries(daySnapshot.docs.map(day => [day.id, day.data()]));
+          loaded.push({ ...root, id: docSnap.id, days, updatedAt: toIsoString(root.updatedAt) || root.updatedAt, createdAt: toIsoString(root.createdAt) || root.createdAt } as WeeklyPlanning);
+        } else {
+          loaded.push({ id: docSnap.id, ...root, updatedAt: toIsoString(root.updatedAt) || root.updatedAt, createdAt: toIsoString(root.createdAt) || root.createdAt } as WeeklyPlanning);
+        }
+      }));
+      loaded.sort((a, b) => {
+        const timeB = new Date(b.updatedAt || b.createdAt || 0).getTime();
+        const timeA = new Date(a.updatedAt || a.createdAt || 0).getTime();
+        return timeB - timeA;
+      });
+      setSharedPlannings(loaded);
+    }, (err) => {
+      handleFirestoreError(err, OperationType.LIST, 'plannings/shared');
+    });
+    unsubsRef.current.push(unsub);
+  };
+
   // A4: recomputes which plannings have a local draft newer than the
   // confirmed remote revision.
   const refreshPendingSync = async () => {
@@ -915,6 +969,10 @@ export default function App() {
           subscribeBank<Song>(firebaseUser.uid, 'songs', 'songs', setSongs);
           subscribeBank<Game>(firebaseUser.uid, 'games', 'games', setGames);
           subscribeBank<BibleLesson>(firebaseUser.uid, 'bibleLessons', 'bibleLessons', setBibleLessons);
+          // Compartilhamento: o que outras professoras compartilharam comigo.
+          subscribeSharedBank<Story>(firebaseUser.uid, 'stories', setSharedStories);
+          subscribeSharedBank<Song>(firebaseUser.uid, 'songs', setSharedSongs);
+          subscribeSharedPlannings(firebaseUser.uid);
         } catch (e) {
           console.warn("Error attaching bank snapshot listeners:", e);
         }
@@ -924,6 +982,9 @@ export default function App() {
         setAccessProfile(null);
         setEmailVerified(true);
         setPlannings([]);
+        setSharedStories([]);
+        setSharedSongs([]);
+        setSharedPlannings([]);
         setCurrentPlanning(null);
         setPlanningsLoading(false);
         setBanksLoading({});
@@ -1113,6 +1174,8 @@ export default function App() {
 
     // M8: the copy starts a brand-new version history — no inherited
     // localVersion/remoteRevision — and gets a collision-proof id.
+    // A cópia também começa sem compartilhamento: quem duplicou decide
+    // com quem compartilhar (não herda os destinatários do original).
     const duplicated: WeeklyPlanning = {
       ...planning,
       id: `planning-${crypto.randomUUID()}`,
@@ -1122,7 +1185,9 @@ export default function App() {
       updatedAt: new Date().toISOString(),
       localVersion: 0,
       remoteRevision: undefined,
-      storageFormat: undefined
+      storageFormat: undefined,
+      sharedWith: [],
+      sharedByName: '',
     };
 
     await handleSavePlanningFirebase(duplicated);
@@ -1284,6 +1349,78 @@ export default function App() {
       await deleteBankDoc('songs', id, target?.name || 'Música', () => {
         if (target) setSongs(prev => (prev || []).some(s => s.id === id) ? prev : [...prev, target]);
       });
+    }
+  };
+
+  // ------------------------------------------------------------------
+  // Compartilhamento entre professoras — histórias, músicas e planejamentos.
+  // O item continua sendo do dono, com `sharedWith` (UIDs das destinatárias)
+  // e `sharedByName`. Quem recebe é só leitura (as regras travam update e
+  // delete); a cópia editável é feita com "Salvar no meu banco" / "Duplicar".
+  // ------------------------------------------------------------------
+  const mySharerName = () => sharerDisplayName(accessProfile?.displayName || user?.displayName || '');
+
+  const handleShareBankItem = async (collectionName: string, item: { id: string }, recipientUids: string[]) => {
+    try {
+      await shareDoc(collectionName, item.id, recipientUids, mySharerName());
+      setAppNotice(`Compartilhado com ${recipientUids.length === 1 ? '1 professora' : `${recipientUids.length} professoras`}.`);
+    } catch (e) {
+      handleFirestoreError(e, OperationType.WRITE, `${collectionName}/${item.id}`);
+      setAppNotice('Não foi possível compartilhar. Verifique a conexão e tente novamente.');
+    }
+  };
+
+  const handleUnshareBankItem = async (collectionName: string, item: { id: string }) => {
+    try {
+      await unshareDoc(collectionName, item.id);
+      setAppNotice('Compartilhamento removido.');
+    } catch (e) {
+      handleFirestoreError(e, OperationType.WRITE, `${collectionName}/${item.id}`);
+      setAppNotice('Não foi possível parar de compartilhar. Tente novamente.');
+    }
+  };
+
+  const handleShareWholeBank = async (collectionName: string, items: Array<{ id: string; sharedWith?: string[] }>, recipientUids: string[]) => {
+    try {
+      await shareDocs(collectionName, items, recipientUids, mySharerName());
+      setAppNotice(`Banco compartilhado com ${recipientUids.length === 1 ? '1 professora' : `${recipientUids.length} professoras`}.`);
+    } catch (e) {
+      handleFirestoreError(e, OperationType.WRITE, collectionName);
+      setAppNotice('Não foi possível compartilhar o banco. Verifique a conexão e tente novamente.');
+    }
+  };
+
+  // Cópia editável de um item recebido: id novo, dono sou eu, sem
+  // compartilhamento herdado (a cópia é minha e só eu decido compartilhar).
+  const handleCopySharedStory = async (story: Story) => {
+    const { sharedWith: _sharedWith, sharedByName: _sharedByName, ...rest } = story;
+    await handleSaveStory({ ...rest, id: `story-${crypto.randomUUID()}`, isFavorite: false, createdAt: new Date().toISOString() });
+    setAppNotice('História salva no seu banco.');
+  };
+
+  const handleCopySharedSong = async (song: Song) => {
+    const { sharedWith: _sharedWith, sharedByName: _sharedByName, ...rest } = song;
+    await handleSaveSong({ ...rest, id: `song-${crypto.randomUUID()}`, isFavorite: false, createdAt: new Date().toISOString() });
+    setAppNotice('Música salva no seu banco.');
+  };
+
+  const handleSharePlanning = async (planning: WeeklyPlanning, recipientUids: string[]) => {
+    try {
+      await shareDoc('plannings', planning.id, recipientUids, mySharerName());
+      setAppNotice(`Planejamento compartilhado com ${recipientUids.length === 1 ? '1 professora' : `${recipientUids.length} professoras`}.`);
+    } catch (e) {
+      handleFirestoreError(e, OperationType.WRITE, `plannings/${planning.id}`);
+      setAppNotice('Não foi possível compartilhar o planejamento. Verifique a conexão e tente novamente.');
+    }
+  };
+
+  const handleUnsharePlanning = async (planning: WeeklyPlanning) => {
+    try {
+      await unshareDoc('plannings', planning.id);
+      setAppNotice('Compartilhamento removido.');
+    } catch (e) {
+      handleFirestoreError(e, OperationType.WRITE, `plannings/${planning.id}`);
+      setAppNotice('Não foi possível parar de compartilhar. Tente novamente.');
     }
   };
 
@@ -1678,7 +1815,11 @@ export default function App() {
 
         {activeTab === 'planejamentos' && (
           <PlanningList
-            plannings={plannings}
+            plannings={[...plannings, ...sharedPlannings].sort((a, b) => {
+              const timeB = new Date(b.updatedAt || b.createdAt || 0).getTime();
+              const timeA = new Date(a.updatedAt || a.createdAt || 0).getTime();
+              return timeB - timeA;
+            })}
             loading={planningsLoading}
             onSelectPlanning={(p) => {
               setCurrentPlanning(p);
@@ -1688,6 +1829,9 @@ export default function App() {
             onDeletePlanning={handleDeletePlanning}
             onNewPlanning={handleCreateNewPlanning}
             settings={settings}
+            currentUserId={user?.uid}
+            onSharePlanning={handleSharePlanning}
+            onUnsharePlanning={handleUnsharePlanning}
           />
         )}
 
@@ -1703,19 +1847,29 @@ export default function App() {
 
         {activeTab === 'banco-historias' && (
           <StoryBank
-            stories={visibleStories || []}
+            stories={[...(visibleStories || []), ...sharedStories]}
             loading={banksLoading.stories}
             onSaveStory={handleSaveStory}
             onDeleteStory={handleDeleteStory}
+            currentUserId={user?.uid}
+            onShareItem={(story, uids) => handleShareBankItem('stories', story, uids)}
+            onUnshareItem={(story) => handleUnshareBankItem('stories', story)}
+            onShareWholeBank={(uids) => handleShareWholeBank('stories', realStories, uids)}
+            onCopyShared={handleCopySharedStory}
           />
         )}
 
         {activeTab === 'banco-musicas' && (
           <SongBank
-            songs={visibleSongs || []}
+            songs={[...(visibleSongs || []), ...sharedSongs]}
             loading={banksLoading.songs}
             onSaveSong={handleSaveSong}
             onDeleteSong={handleDeleteSong}
+            currentUserId={user?.uid}
+            onShareItem={(song, uids) => handleShareBankItem('songs', song, uids)}
+            onUnshareItem={(song) => handleUnshareBankItem('songs', song)}
+            onShareWholeBank={(uids) => handleShareWholeBank('songs', realSongs, uids)}
+            onCopyShared={handleCopySharedSong}
           />
         )}
 

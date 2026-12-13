@@ -1,24 +1,37 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Music, Plus, Star, Trash2, Edit2, ExternalLink, PlayCircle } from 'lucide-react';
+import { Search, Music, Plus, Star, Trash2, Edit2, ExternalLink, PlayCircle, Share2, Copy, Users } from 'lucide-react';
 import { Song } from '../types';
 import { loadUiValue, saveUiValue } from '../lib/uiState';
 import { auth } from '../lib/firebase';
 import { ConfirmModal } from './ConfirmModal';
 import { PrimaryButton } from './PrimaryButton';
+import { ShareModal } from './ShareModal';
 
 interface SongBankProps {
   songs: Song[];
   onSaveSong: (song: Song) => void;
   onDeleteSong: (id: string) => void;
   loading?: boolean;
+  /** UID de quem está logado — para distinguir as próprias músicas das recebidas. */
+  currentUserId?: string;
+  /** Compartilha UMA música com as professoras escolhidas. */
+  onShareItem?: (song: Song, recipientUids: string[]) => Promise<void>;
+  /** Para de compartilhar UMA música. */
+  onUnshareItem?: (song: Song) => Promise<void>;
+  /** Compartilha TODAS as músicas do banco com as professoras escolhidas. */
+  onShareWholeBank?: (recipientUids: string[]) => Promise<void>;
+  /** Salva uma cópia editável de uma música recebida no próprio banco. */
+  onCopyShared?: (song: Song) => void;
 }
 
-export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDeleteSong, loading = false }) => {
+export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDeleteSong, loading = false, currentUserId, onShareItem, onUnshareItem, onShareWholeBank, onCopyShared }) => {
   const [searchTerm, setSearchTerm] = useState(() => loadUiValue('pp:song-bank:search', ''));
   useEffect(() => { saveUiValue('pp:song-bank:search', searchTerm); }, [searchTerm]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingSong, setEditingSong] = useState<Song | null>(null);
   const [itemToDelete, setItemToDelete] = useState<Song | null>(null);
+  const [sharingSong, setSharingSong] = useState<Song | null>(null);
+  const [sharingWholeBank, setSharingWholeBank] = useState(false);
 
   const [name, setName] = useState('');
   const [author, setAuthor] = useState('');
@@ -83,13 +96,25 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
           <p className="text-xs text-slate-500">Cadastre cantigas, vídeos do YouTube e objetivos musicais.</p>
         </div>
 
-        <button
-          onClick={() => openModal()}
-          className="min-h-11 px-4 py-2.5 rounded-xl bg-pink-600 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Nova Música</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {onShareWholeBank && safeSongs.some(s => s && s.userId === currentUserId && !s.isSample) && (
+            <button
+              onClick={() => setSharingWholeBank(true)}
+              className="min-h-11 px-4 py-2.5 rounded-xl border border-pink-600 text-pink-700 dark:text-pink-400 font-bold text-xs sm:text-sm flex items-center gap-2"
+              title="Compartilhar todas as músicas do banco com professoras escolhidas"
+            >
+              <Users className="w-4 h-4" />
+              <span>Compartilhar banco</span>
+            </button>
+          )}
+          <button
+            onClick={() => openModal()}
+            className="min-h-11 px-4 py-2.5 rounded-xl bg-pink-600 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nova Música</span>
+          </button>
+        </div>
       </div>
 
       <div className="relative">
@@ -113,7 +138,11 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
         </div>
       ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-        {filtered.map(s => (
+        {filtered.map(s => {
+          // Recebida de outra professora: somente leitura, com o nome de quem compartilhou.
+          const isSharedWithMe = !!currentUserId && s.userId !== currentUserId;
+          const sharedCount = (s.sharedWith || []).length;
+          return (
           <div key={s.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3 flex flex-col justify-between">
             <div>
               <div className="flex items-start justify-between">
@@ -123,6 +152,17 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
                 </div>
                 <Music className="w-5 h-5 text-pink-500 shrink-0" />
               </div>
+
+              {isSharedWithMe && (
+                <span className="mt-2 inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
+                  Compartilhado por {s.sharedByName || 'outra professora'}
+                </span>
+              )}
+              {!isSharedWithMe && sharedCount > 0 && (
+                <span className="mt-2 inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
+                  Compartilhado com {sharedCount === 1 ? '1 professora' : `${sharedCount} professoras`}
+                </span>
+              )}
 
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-2">{s.objective}</p>
 
@@ -140,11 +180,28 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
             </div>
 
             <div className="pt-2 border-t flex justify-end gap-1">
-              <button onClick={() => openModal(s)} aria-label="Editar música" className="min-h-11 min-w-11 p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg flex items-center justify-center"><Edit2 className="w-4 h-4" /></button>
-              <button onClick={() => setItemToDelete(s)} aria-label="Excluir música" className="min-h-11 min-w-11 p-1.5 text-slate-400 hover:text-red-600 rounded-lg flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
+              {isSharedWithMe ? (
+                <button
+                  onClick={() => onCopyShared?.(s)}
+                  className="min-h-11 px-3 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-700 text-white font-bold text-[11px] flex items-center gap-1.5"
+                  title="Salvar uma cópia desta música no meu banco (para editar)"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Salvar no meu banco</span>
+                </button>
+              ) : (
+                <>
+                  {onShareItem && !s.isSample && (
+                    <button onClick={() => setSharingSong(s)} aria-label="Compartilhar música" title="Compartilhar com outra professora" className="min-h-11 min-w-11 p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg flex items-center justify-center"><Share2 className="w-4 h-4" /></button>
+                  )}
+                  <button onClick={() => openModal(s)} aria-label="Editar música" className="min-h-11 min-w-11 p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg flex items-center justify-center"><Edit2 className="w-4 h-4" /></button>
+                  <button onClick={() => setItemToDelete(s)} aria-label="Excluir música" className="min-h-11 min-w-11 p-1.5 text-slate-400 hover:text-red-600 rounded-lg flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
+                </>
+              )}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
       )}
 
@@ -157,6 +214,24 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
           if (itemToDelete) onDeleteSong(itemToDelete.id);
           setItemToDelete(null);
         }}
+      />
+
+      <ShareModal
+        isOpen={!!sharingSong || sharingWholeBank}
+        title={sharingWholeBank ? 'Compartilhar banco de músicas' : 'Compartilhar música'}
+        itemLabel={
+          sharingWholeBank
+            ? `Todas as ${safeSongs.filter(s => s && s.userId === currentUserId && !s.isSample).length} músicas do banco`
+            : sharingSong ? `"${sharingSong.name}"` : ''
+        }
+        initialSharedWith={sharingWholeBank ? [] : (sharingSong?.sharedWith || [])}
+        currentUserId={currentUserId}
+        onSave={async (uids) => {
+          if (sharingWholeBank) await onShareWholeBank?.(uids);
+          else if (sharingSong) await onShareItem?.(sharingSong, uids);
+        }}
+        onUnshare={sharingSong && !sharingWholeBank ? async () => { await onUnshareItem?.(sharingSong); } : undefined}
+        onClose={() => { setSharingSong(null); setSharingWholeBank(false); }}
       />
 
       {isModalOpen && (

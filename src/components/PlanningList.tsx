@@ -1,16 +1,17 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { 
-  Search, 
-  Calendar, 
-  Plus, 
-  Edit3, 
-  Copy, 
-  Trash2, 
-  Filter, 
+import {
+  Search,
+  Calendar,
+  Plus,
+  Edit3,
+  Copy,
+  Trash2,
+  Filter,
   Clock,
   Layers,
   Eye,
-  CheckCircle2
+  CheckCircle2,
+  Share2
 } from 'lucide-react';
 import { WeeklyPlanning, SchoolSettings } from '../types';
 import { generatePlanningPDF } from '../lib/pdfExport';
@@ -19,6 +20,7 @@ import { generatePlanningDOCX } from '../lib/docxExport';
 import { PlanningPreviewModal } from './PlanningPreviewModal';
 import { ExportButtons } from './ExportButtons';
 import { formatIsoToBrDate } from '../lib/dateUtils';
+import { ShareModal } from './ShareModal';
 
 interface PlanningListProps {
   plannings: WeeklyPlanning[];
@@ -28,6 +30,12 @@ interface PlanningListProps {
   onNewPlanning: () => void;
   settings: SchoolSettings | null;
   loading?: boolean;
+  /** UID de quem está logado — para distinguir os próprios planejamentos dos recebidos. */
+  currentUserId?: string;
+  /** Compartilha UM planejamento com as professoras escolhidas. */
+  onSharePlanning?: (planning: WeeklyPlanning, recipientUids: string[]) => Promise<void>;
+  /** Para de compartilhar UM planejamento. */
+  onUnsharePlanning?: (planning: WeeklyPlanning) => Promise<void>;
 }
 
 export const PlanningList: React.FC<PlanningListProps> = ({
@@ -38,6 +46,9 @@ export const PlanningList: React.FC<PlanningListProps> = ({
   onNewPlanning,
   settings,
   loading = false,
+  currentUserId,
+  onSharePlanning,
+  onUnsharePlanning,
 }) => {
   const [searchTerm, setSearchTerm] = useState(() => loadUiValue('pp:planning-list:search', ''));
   const [yearFilter, setYearFilter] = useState(() => loadUiValue('pp:planning-list:year', 'ALL'));
@@ -51,6 +62,7 @@ export const PlanningList: React.FC<PlanningListProps> = ({
   const [deleteError, setDeleteError] = useState('');
   const [exporting, setExporting] = useState<{ id: string; format: 'pdf' | 'docx' } | null>(null);
   const [toastMessage, setToastMessage] = useState('');
+  const [sharingPlanning, setSharingPlanning] = useState<WeeklyPlanning | null>(null);
 
   const showToast = (message: string) => {
     setToastMessage(message);
@@ -199,7 +211,12 @@ export const PlanningList: React.FC<PlanningListProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredPlannings.map((p) => (
+          {filteredPlannings.map((p) => {
+            // Recebido de outra professora: somente leitura (ver e duplicar
+            // para os próprios planejamentos), sem editar nem excluir.
+            const isSharedWithMe = !!currentUserId && p.userId !== currentUserId;
+            const sharedCount = (p.sharedWith || []).length;
+            return (
             <div
               key={p.id}
               className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 hover:shadow-xl transition-all flex flex-col justify-between space-y-4 group"
@@ -211,6 +228,17 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                   </span>
                   <span className="text-xs text-slate-400 font-medium">{p.year}</span>
                 </div>
+
+                {isSharedWithMe && (
+                  <span className="inline-block mb-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
+                    Compartilhado por {p.sharedByName || 'outra professora'}
+                  </span>
+                )}
+                {!isSharedWithMe && sharedCount > 0 && (
+                  <span className="inline-block mb-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
+                    Compartilhado com {sharedCount === 1 ? '1 professora' : `${sharedCount} professoras`}
+                  </span>
+                )}
 
                 <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">
                   {p.week}
@@ -240,15 +268,27 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                     <span>Visualizar</span>
                   </button>
 
-                  <button
-                    id={`list-edit-btn-${p.id}`}
-                    onClick={() => onSelectPlanning(p)}
-                    className="min-h-11 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm"
-                    title="Editar Planejamento"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Editar</span>
-                  </button>
+                  {isSharedWithMe ? (
+                    <button
+                      id={`list-duplicate-btn-${p.id}`}
+                      onClick={() => onDuplicatePlanning(p)}
+                      className="min-h-11 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm"
+                      title="Duplicar para meus planejamentos (cópia editável)"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Duplicar p/ mim</span>
+                    </button>
+                  ) : (
+                    <button
+                      id={`list-edit-btn-${p.id}`}
+                      onClick={() => onSelectPlanning(p)}
+                      className="min-h-11 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm"
+                      title="Editar Planejamento"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Editar</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Secondary Utilities toolbar */}
@@ -265,35 +305,66 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                   />
 
                   <div className="flex items-center gap-1">
-                    <button
-                      id={`list-duplicate-btn-${p.id}`}
-                      onClick={() => onDuplicatePlanning(p)}
-                      className="min-h-11 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 text-slate-700 font-bold text-[11px] flex items-center gap-1 transition-colors"
-                      title="Duplicar Planejamento"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Duplicar</span>
-                    </button>
+                    {!isSharedWithMe && onSharePlanning && (
+                      <button
+                        id={`list-share-btn-${p.id}`}
+                        onClick={() => setSharingPlanning(p)}
+                        className="min-h-11 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 text-slate-700 font-bold text-[11px] flex items-center gap-1 transition-colors"
+                        title="Compartilhar com outra professora"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span>Compartilhar</span>
+                      </button>
+                    )}
 
-                    <button
-                      id={`list-delete-btn-${p.id}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setPlanningToDelete(p);
-                      }}
-                      className="min-h-11 min-w-11 p-1.5 rounded-lg bg-slate-100 hover:bg-red-100 text-slate-400 hover:text-red-600 dark:bg-slate-800 dark:hover:bg-red-950/40 dark:hover:text-red-400 transition-colors flex items-center justify-center"
-                      title="Excluir Planejamento"
-                      aria-label={`Excluir planejamento ${p.className} ${p.week}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {!isSharedWithMe && (
+                      <>
+                        <button
+                          id={`list-duplicate-btn-${p.id}`}
+                          onClick={() => onDuplicatePlanning(p)}
+                          className="min-h-11 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 text-slate-700 font-bold text-[11px] flex items-center gap-1 transition-colors"
+                          title="Duplicar Planejamento"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Duplicar</span>
+                        </button>
+
+                        <button
+                          id={`list-delete-btn-${p.id}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPlanningToDelete(p);
+                          }}
+                          className="min-h-11 min-w-11 p-1.5 rounded-lg bg-slate-100 hover:bg-red-100 text-slate-400 hover:text-red-600 dark:bg-slate-800 dark:hover:bg-red-950/40 dark:hover:text-red-400 transition-colors flex items-center justify-center"
+                          title="Excluir Planejamento"
+                          aria-label={`Excluir planejamento ${p.className} ${p.week}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
+
+      {/* Share Modal */}
+      <ShareModal
+        isOpen={!!sharingPlanning}
+        title="Compartilhar planejamento"
+        itemLabel={sharingPlanning ? `${sharingPlanning.className} — ${sharingPlanning.week}` : ''}
+        initialSharedWith={sharingPlanning?.sharedWith || []}
+        currentUserId={currentUserId}
+        onSave={async (uids) => {
+          if (sharingPlanning) await onSharePlanning?.(sharingPlanning, uids);
+        }}
+        onUnshare={sharingPlanning ? async () => { await onUnsharePlanning?.(sharingPlanning); } : undefined}
+        onClose={() => setSharingPlanning(null)}
+      />
 
       {/* Single Preview Modal */}
       {previewPlanning && (

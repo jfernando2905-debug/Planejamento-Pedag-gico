@@ -100,6 +100,11 @@ export interface WeeklyPlanning {
   /** Rascunho gerado pela IA ainda não salvo na nuvem: o editor pede para
    * conferir as datas antes do primeiro salvamento. */
   aiDraft?: boolean;
+  /** UIDs dos professores com quem este planejamento foi compartilhado.
+   * Quem recebe lê (não edita) e pode duplicar para os próprios dados. */
+  sharedWith?: string[];
+  /** Nome de quem compartilhou (para exibir "Compartilhado por ..."). */
+  sharedByName?: string;
   /** Monotonic client revision used to protect drafts and concurrent saves. */
   localVersion?: number;
   /** Revision last confirmed in Firestore's fragmented format. */
@@ -139,6 +144,11 @@ export interface Story {
   /** Item de exemplo semeado na primeira entrada; não conta como conteúdo real. */
   isSample?: boolean;
   createdAt: string;
+  /** UIDs dos professores com quem esta história foi compartilhada.
+   * Quem recebe lê (não edita) e pode salvar uma cópia no próprio banco. */
+  sharedWith?: string[];
+  /** Nome de quem compartilhou (para exibir "Compartilhado por ..."). */
+  sharedByName?: string;
 }
 
 export interface Song {
@@ -153,6 +163,11 @@ export interface Song {
   /** Item de exemplo semeado na primeira entrada; não conta como conteúdo real. */
   isSample?: boolean;
   createdAt: string;
+  /** UIDs dos professores com quem esta música foi compartilhada.
+   * Quem recebe lê (não edita) e pode salvar uma cópia no próprio banco. */
+  sharedWith?: string[];
+  /** Nome de quem compartilhou (para exibir "Compartilhado por ..."). */
+  sharedByName?: string;
 }
 
 export interface Game {
