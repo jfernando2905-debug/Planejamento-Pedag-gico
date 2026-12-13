@@ -107,9 +107,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           className="flex items-center gap-3 cursor-pointer group"
           id="sidebar-brand-logo"
         >
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-purple-600 text-white flex items-center justify-center shadow-lg shadow-blue-500/25 group-hover:scale-105 transition-transform">
-            <BookOpen className="w-5 h-5" />
-          </div>
+          <img
+            src="/logo-planejamento.png"
+            alt="Planejamento Pedagógico"
+            className="w-10 h-10 rounded-2xl object-cover shadow-lg shadow-blue-500/25 group-hover:scale-105 transition-transform"
+          />
           <div>
             <div className="font-black text-sm sm:text-base bg-gradient-to-r from-blue-700 via-indigo-700 to-slate-900 dark:from-blue-400 dark:to-indigo-300 bg-clip-text text-transparent leading-tight">
               CCC Planejamento
@@ -277,9 +279,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <Menu className="w-5 h-5" />
           </button>
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-blue-600 text-white flex items-center justify-center font-bold text-xs">
-              <BookOpen className="w-4 h-4" />
-            </div>
+            <img
+              src="/logo-planejamento.png"
+              alt="Planejamento Pedagógico"
+              className="w-7 h-7 rounded-lg object-cover"
+            />
             <span className="font-extrabold text-sm text-slate-900 dark:text-white">
               CCC Planejamento
             </span>

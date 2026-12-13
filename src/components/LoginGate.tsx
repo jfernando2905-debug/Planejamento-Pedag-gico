@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  BookOpen, 
   Sparkles, 
   LogIn, 
   Mail, 
@@ -156,9 +155,11 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
       {/* Top Bar */}
       <header className="w-full max-w-7xl mx-auto px-4 sm:px-8 py-5 flex items-center justify-between relative z-10">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-purple-600 text-white flex items-center justify-center shadow-lg shadow-blue-500/25">
-            <BookOpen className="w-5 h-5" />
-          </div>
+          <img
+            src="/logo-planejamento.png"
+            alt="Planejamento Pedagógico"
+            className="w-10 h-10 rounded-2xl object-cover shadow-lg shadow-blue-500/25 group-hover:scale-105 transition-transform"
+          />
           <div>
             <h1 className="font-black text-base sm:text-lg bg-gradient-to-r from-blue-700 via-indigo-700 to-slate-900 dark:from-blue-400 dark:to-indigo-300 bg-clip-text text-transparent leading-tight">
               CCC Planejamento

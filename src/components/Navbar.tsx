@@ -61,9 +61,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="flex items-center gap-3 cursor-pointer group"
             id="navbar-brand-logo"
           >
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform">
-              <BookOpen className="w-5 h-5" />
-            </div>
+            <img
+              src="/logo-planejamento.png"
+              alt="Planejamento Pedagógico"
+              className="w-10 h-10 rounded-xl object-cover shadow-md shadow-blue-500/20 group-hover:scale-105 transition-transform"
+            />
             <div>
               <div className="font-extrabold text-base sm:text-lg bg-gradient-to-r from-blue-700 via-indigo-700 to-slate-800 dark:from-blue-400 dark:to-indigo-300 bg-clip-text text-transparent leading-tight">
                 CCC Planejamento
