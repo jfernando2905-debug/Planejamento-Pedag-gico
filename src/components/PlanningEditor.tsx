@@ -68,11 +68,16 @@ import { DEFAULT_MATERIALS } from '../data/materialsData';
 import type { PersistenceState, PlanningConflict, PlanningSaveResult } from '../lib/planningPersistence';
 import { mergeWeeklyPlannings } from '../lib/planningPersistence';
 import { loadUiValue, saveUiValue } from '../lib/uiState';
+import { isPlanningEmpty } from '../lib/planningEmpty';
 
 interface PlanningEditorProps {
   currentPlanning: WeeklyPlanning;
   onChangePlanning: (planning: WeeklyPlanning) => void;
   onSaveFirebase: (planning: WeeklyPlanning, opts?: { force?: boolean }) => Promise<PlanningSaveResult> | void;
+  // Regra "planejamento vazio não fica salvo": o editor precisa saber se
+  // o planejamento atual já existe na nuvem para não chamar de "salvo"
+  // um planejamento novo e vazio nem tentar salvá-lo.
+  isSavedPlanning?: boolean;
   // C4: called when the user chooses "Manter a da nuvem" in the conflict screen.
   onAcceptRemotePlanning?: (remote: WeeklyPlanning) => void | Promise<void>;
   persistenceState?: PersistenceState;
@@ -184,7 +189,13 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   onConfirmNewPlanning
   ,persistenceState = 'idle'
   ,persistenceMessage = ''
+  ,isSavedPlanning
 }) => {
+  // Regra "planejamento vazio não fica salvo": planejamento novo e vazio
+  // não é "salvo" nem "com alterações" — ele ainda não existe em lugar
+  // nenhum. Sem a prop, usa a revisão confirmada como fallback.
+  const isPersistedPlanning = isSavedPlanning ?? currentPlanning.remoteRevision != null;
+  const isEmptyUnsavedPlanning = isPlanningEmpty(currentPlanning) && !isPersistedPlanning;
   const [bnccModalOpen, setBnccModalOpen] = useState(false);
   const [bnccModalTarget, setBnccModalTarget] = useState<{
     type: 'routine' | 'lesson';
@@ -457,6 +468,13 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   const handleSave = async (): Promise<boolean> => {
     if (!auth.currentUser?.uid) {
       showErrorToast('Você precisa estar autenticado para salvar planejamentos.');
+      return false;
+    }
+    // Regra "planejamento vazio não fica salvo": salvar um planejamento
+    // novo e vazio não cria nada — avisa com calma em vez de fingir erro.
+    if (isEmptyUnsavedPlanning) {
+      setToastMessage('Nada para salvar ainda — adicione uma aula ou edite a rotina para salvar o planejamento.');
+      setTimeout(() => setToastMessage(''), 4500);
       return false;
     }
     setSaveStatus('Salvando...');
@@ -852,10 +870,12 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   useEffect(() => {
     if (isDirty) {
       setSaveStatus('Alterações pendentes');
+    } else if (isEmptyUnsavedPlanning) {
+      setSaveStatus('Ainda não salvo');
     } else {
       setSaveStatus('Salvo com sucesso');
     }
-  }, [isDirty]);
+  }, [isDirty, isEmptyUnsavedPlanning]);
 
   // Item 4 (UX desktop, parcial): Ctrl+S / Cmd+S salva o planejamento sem
   // recarregar a página. Esc e "/" ficam para a frente global de atalhos.
@@ -1312,6 +1332,11 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 <span className="inline-flex items-center gap-1 font-semibold text-amber-600 dark:text-amber-400">
                   <span className="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
                   Alterações não salvas
+                </span>
+              ) : isEmptyUnsavedPlanning ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-slate-500 dark:text-slate-400">
+                  <span className="inline-block w-2 h-2 rounded-full bg-slate-400" />
+                  Novo planejamento — ainda não salvo
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">

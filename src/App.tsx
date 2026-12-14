@@ -25,6 +25,7 @@ import {
   OperationType
 } from './lib/firebase';
 import { listPlanningDrafts, getPlanningDraft, savePlanningDraft, removePlanningDraft, type PlanningDraft } from './lib/planningDrafts';
+import { isPlanningEmpty } from './lib/planningEmpty';
 import { assertPayloadIsSafe, friendlyPersistenceError, planningMetadata, PlanningConflictError, type PersistenceState, type PlanningSaveResult } from './lib/planningPersistence';
 import { PlanningErrorBoundary } from './components/PlanningErrorBoundary';
 import { 
@@ -311,6 +312,16 @@ export default function App() {
   const bankRetryRef = useRef<Record<string, () => void>>({});
   const planningsRef = useRef<WeeklyPlanning[]>([]);
   const dirtyPlanningIdsRef = useRef<Set<string>>(new Set());
+
+  // Regra "planejamento vazio não fica salvo": um planejamento só conta
+  // como já salvo quando existe na nuvem — revisão confirmada ou presença
+  // na lista carregada do Firestore. Planejamento novo e vazio nunca é
+  // persistido: nem rascunho local, nem backup, nem nuvem.
+  const isPlanningPersisted = (planning: WeeklyPlanning | null | undefined): boolean => {
+    if (!planning) return false;
+    if (planning.remoteRevision != null) return true;
+    return planningsRef.current.some(p => p.id === planning.id);
+  };
   const saveQueuesRef = useRef<Map<string, Promise<unknown>>>(new Map());
   const localVersionsRef = useRef<Map<string, number>>(new Map());
   const currentPlanningRef = useRef<WeeklyPlanning | null>(null);
@@ -518,6 +529,10 @@ export default function App() {
       const planning = currentPlanningRef.current;
       const uid = auth.currentUser?.uid;
       if (!uid || !planning) return;
+      // Planejamento novo e vazio não deixa rastro: sem backup no
+      // localStorage e sem rascunho no IndexedDB — ao sair ou recarregar,
+      // ele simplesmente some.
+      if (isPlanningEmpty(planning) && !isPlanningPersisted(planning)) return;
       try {
         localStorage.setItem(`draft-backup:${uid}:${planning.id}`, JSON.stringify({
           planning,
@@ -1051,7 +1066,22 @@ export default function App() {
                 return timeB - timeA;
               });
 
-              const localDrafts = await listPlanningDrafts(firebaseUser.uid).catch(() => [] as PlanningDraft[]);
+              const fetchedDrafts = await listPlanningDrafts(firebaseUser.uid).catch(() => [] as PlanningDraft[]);
+              // Regra "planejamento vazio não fica salvo": rascunhos de
+              // planejamentos novos e vazios (sem cópia na nuvem) são
+              // descartados — inclusive os guardados por versões antigas
+              // do app — e nunca mais ressuscitam na recuperação nem
+              // viram o planejamento atual. Rascunhos de planejamentos
+              // já salvos não são tocados, mesmo vazios.
+              const emptyUnsavedDrafts = fetchedDrafts.filter(draft =>
+                !loadedPlannings.some(planning => planning.id === draft.planningId) &&
+                isPlanningEmpty(draft.planning),
+              );
+              const localDrafts = fetchedDrafts.filter(draft => !emptyUnsavedDrafts.includes(draft));
+              emptyUnsavedDrafts.forEach(draft => {
+                void removePlanningDraft(firebaseUser.uid, draft.planningId).catch(() => undefined);
+                try { localStorage.removeItem(`draft-backup:${firebaseUser.uid}:${draft.planningId}`); } catch { /* ignore */ }
+              });
               [...loadedPlannings, ...localDrafts.map(draft => draft.planning)].forEach(planning => {
                 localVersionsRef.current.set(
                   planning.id,
@@ -1178,9 +1208,12 @@ export default function App() {
   };
 
   // Persist every edit locally before it can be replaced by a remote snapshot.
+  // Planejamento novo e vazio não gera rascunho local: ele só passa a ser
+  // guardado quando tiver conteúdo de verdade (ou quando já estava salvo).
   useEffect(() => {
     if (!user?.uid || !currentPlanning) return;
     const planning = currentPlanning;
+    if (isPlanningEmpty(planning) && !isPlanningPersisted(planning)) return;
     const timer = window.setTimeout(() => {
       savePlanningDraft({
         key: `${user.uid}:${planning.id}`,
@@ -1248,6 +1281,15 @@ export default function App() {
     const currentAuthUser = auth.currentUser;
     if (!currentAuthUser?.uid) {
       return { success: false, error: 'Usuário não autenticado no Firebase' };
+    }
+
+    // Regra "planejamento vazio não fica salvo": um planejamento novo e
+    // vazio não é persistido na nuvem — nem o salvar explícito cria o
+    // documento. Só passa a existir quando tiver conteúdo de verdade.
+    // Planejamentos já salvos não passam por aqui: esvaziar um deles e
+    // salvar continua gravando a versão vazia, como antes.
+    if (isPlanningEmpty(planningToSave) && !isPlanningPersisted(planningToSave)) {
+      return { success: false, error: 'Nada para salvar ainda — adicione uma aula ou edite a rotina para salvar o planejamento.' };
     }
 
     const planningWithUser: WeeklyPlanning = {
@@ -2097,6 +2139,7 @@ export default function App() {
               onNewPlanningGuardConsumed={handleNewPlanningGuardConsumed}
               onConfirmNewPlanning={createNewPlanningNow}
               onSaveFirebase={handleSavePlanningFirebase}
+              isSavedPlanning={!!currentPlanning && (currentPlanning.remoteRevision != null || plannings.some(p => p.id === currentPlanning?.id))}
               onAcceptRemotePlanning={handleAcceptRemotePlanning}
               persistenceState={persistenceState}
               persistenceMessage={persistenceMessage}
