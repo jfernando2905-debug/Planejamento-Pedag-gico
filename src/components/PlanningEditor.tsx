@@ -57,6 +57,7 @@ import { StorySelectorModal } from './StorySelectorModal';
 import { SaveStoryModal } from './SaveStoryModal';
 import { BibleLessonSelectorModal } from './BibleLessonSelectorModal';
 import { RoutinePresetModal } from './RoutinePresetModal';
+import { ConfirmModal } from './ConfirmModal';
 import { isStoryRoutine, extractStoryTitleFromRoutine, findDuplicateStory } from '../lib/storyUtils';
 import { generatePlanningPDF } from '../lib/pdfExport';
 import { generatePlanningDOCX } from '../lib/docxExport';
@@ -197,8 +198,11 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [isGeneratingDocx, setIsGeneratingDocx] = useState(false);
 
-  // A5: pending delete confirmation (routine or lesson with content).
-  const [pendingDelete, setPendingDelete] = useState<{ kind: 'routine' | 'lesson'; id: string; label: string } | null>(null);
+  // Exclusão de rotina/aula aguardando confirmação no ConfirmModal.
+  // A confirmação aparece SEMPRE — até para item vazio. O hasContent só
+  // muda o texto do aviso (item com conteúdo avisa que o conteúdo será
+  // apagado); ele nunca dispensa a confirmação.
+  const [pendingDelete, setPendingDelete] = useState<{ kind: 'routine' | 'lesson'; id: string; label: string; hasContent: boolean } | null>(null);
   // C4: save conflict reported by the server (another device saved first).
   const [saveConflict, setSaveConflict] = useState<PlanningConflict | null>(null);
   const [isResolvingConflict, setIsResolvingConflict] = useState(false);
@@ -1063,20 +1067,20 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
     updateDayField({ ...currentDay, routine: updated });
   };
 
-  // A5: deleting a routine/lesson with content asks first; empty items are
-  // removed immediately. The confirmation modal calls confirmPendingDelete.
+  // Excluir rotina SEMPRE pede confirmação no ConfirmModal — até rotina
+  // vazia/recém-criada. Nada é removido com um único toque na lixeira.
+  // O hasContent só ajusta o texto do aviso; fotos, história e BNCC
+  // vinculada também contam como conteúdo.
   const handleDeleteRoutine = (id: string) => {
     const routineList = currentDay.routine || [];
     const target = routineList.find(item => item.id === id);
-    const hasContent = !!target && [target.title, target.description].some(text => (text || '').trim() !== '');
-    if (target && hasContent) {
-      setPendingDelete({ kind: 'routine', id, label: target.title || 'Rotina' });
-      return;
-    }
-    updateDayField({
-      ...currentDay,
-      routine: routineList.filter(item => item.id !== id)
-    });
+    if (!target) return;
+    const hasContent = [target.title, target.description].some(text => (text || '').trim() !== '')
+      || (target.images || []).length > 0
+      || !!target.storyId
+      || (target.bnccCodes || []).length > 0;
+    const title = target.title || 'Rotina sem título';
+    setPendingDelete({ kind: 'routine', id, label: target.time ? `${target.time} — ${title}` : title, hasContent });
   };
 
   const handleDuplicateRoutine = (item: RoutineItem) => {
@@ -1136,18 +1140,20 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
     updateDayField({ ...currentDay, lessons: updated });
   };
 
+  // Excluir aula SEMPRE pede confirmação no ConfirmModal — até aula
+  // vazia/recém-criada. Nada é removido com um único toque na lixeira.
+  // O hasContent só ajusta o texto do aviso; BNCC vinculada, observações,
+  // fotos e anexos também contam como conteúdo.
   const handleDeleteLesson = (id: string) => {
     const lessonsList = currentDay.lessons || [];
     const target = lessonsList.find(l => l.id === id);
-    const hasContent = !!target && [target.theme, target.objectives, target.development, (target.materials || []).join(' ')].some(text => (text || '').trim() !== '');
-    if (target && hasContent) {
-      setPendingDelete({ kind: 'lesson', id, label: target.theme || target.subject || 'Aula' });
-      return;
-    }
-    updateDayField({
-      ...currentDay,
-      lessons: lessonsList.filter(l => l.id !== id)
-    });
+    if (!target) return;
+    const hasContent = [target.theme, target.objectives, target.development, (target.materials || []).join(' '), target.notes || ''].some(text => (text || '').trim() !== '')
+      || (target.bnccCodes || []).length > 0
+      || (target.images || []).length > 0
+      || (target.attachments || []).length > 0;
+    const title = target.theme || target.subject || 'Aula';
+    setPendingDelete({ kind: 'lesson', id, label: target.time ? `${target.time} — ${title}` : title, hasContent });
   };
 
   const confirmPendingDelete = () => {
@@ -2866,42 +2872,19 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
         targetTitle={bibleSelectorTarget?.targetTitle}
       />
 
-      {/* A5: confirm deleting a routine/lesson that has content. */}
-      {pendingDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="p-3 rounded-2xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 shrink-0">
-                <Trash2 className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">Excluir {pendingDelete.kind === 'routine' ? 'rotina' : 'aula'}?</h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">Esta ação não pode ser desfeita.</p>
-              </div>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              Tem certeza de que deseja excluir <strong>"{pendingDelete.label}"</strong>? Todo o conteúdo digitado nela será apagado.
-            </p>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setPendingDelete(null)}
-                className="min-h-11 px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={confirmPendingDelete}
-                className="min-h-11 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-md shadow-red-600/20 transition-all flex items-center gap-1.5"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>Sim, Excluir</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Confirmação de exclusão de rotina/aula — sempre, até item vazio. */}
+      <ConfirmModal
+        isOpen={!!pendingDelete}
+        title={`Excluir ${pendingDelete?.kind === 'lesson' ? 'aula' : 'rotina'}?`}
+        message={
+          <>
+            Tem certeza de que deseja excluir <strong>"{pendingDelete?.label}"</strong>?{pendingDelete?.hasContent ? ' Todo o conteúdo digitado nela será apagado.' : ''}
+          </>
+        }
+        confirmLabel="Sim, Excluir"
+        onConfirm={confirmPendingDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
 
       {/* C4: another device saved this planning first — nothing is overwritten silently. */}
       {saveConflict && (
