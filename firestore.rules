@@ -99,15 +99,23 @@ service cloud.firestore {
     // nasce 'approved' com papel 'admin'. O admin lê todos os perfis e só
     // muda status/papel; o dono lê o próprio perfil e só edita os dados
     // de perfil (nome/foto), nunca status ou papel.
-    function validAccessProfile(d) {
+    // Validação dos campos do perfil, sem exigir que o e-mail seja o de
+    // quem escreve: o admin atualiza o perfil de OUTRA pessoa (aprovar /
+    // recusar), então o e-mail dele nunca é igual ao do documento.
+    function validAccessProfileFields(d) {
       return d.keys().hasOnly(['email', 'displayName', 'photoURL', 'role', 'status', 'createdAt', 'updatedAt'])
-        && d.email is string && d.email == request.auth.token.email
+        && d.email is string
         && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 100
         && (!('photoURL' in d) || d.photoURL is string)
         && d.role in ['teacher', 'admin']
         && d.status in ['pending', 'approved', 'denied']
         && (!('createdAt' in d) || d.createdAt is string || d.createdAt is timestamp)
         && (!('updatedAt' in d) || d.updatedAt is string || d.updatedAt is timestamp);
+    }
+
+    function validAccessProfile(d) {
+      return validAccessProfileFields(d)
+        && d.email == request.auth.token.email;
     }
 
     function validNewAccessProfile(d) {
@@ -118,7 +126,8 @@ service cloud.firestore {
 
     function validAdminAccessUpdate(old, next) {
       return next.diff(old).affectedKeys().hasOnly(['status', 'role', 'updatedAt'])
-        && validAccessProfile(next);
+        && next.email == old.email
+        && validAccessProfileFields(next);
     }
 
     match /users/{userId} {
