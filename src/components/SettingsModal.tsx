@@ -28,6 +28,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [phone, setPhone] = useState('');
   const [defaultClass, setDefaultClass] = useState('');
   const [defaultPeriod, setDefaultPeriod] = useState('Vespertino');
+  const [activeTab, setActiveTab] = useState<'escola' | 'professor' | 'contato'>('escola');
 
   useEffect(() => {
     if (settings) {
@@ -63,7 +64,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
       <div 
-        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden flex flex-col"
+        className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden flex flex-col"
         id="settings-modal-container"
       >
         {/* Header */}
@@ -85,7 +86,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             id="settings-modal-close-btn"
             onClick={onClose}
             aria-label="Fechar configurações"
-            className="min-h-11 min-w-11 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center"
+            className="min-h-11 min-w-11 p-1.5 rounded-lg text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center"
           >
             <X className="w-5 h-5" />
           </button>
@@ -93,12 +94,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto max-h-[70vh]">
+          {/* Abas */}
+          <div className="flex gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1" role="tablist" aria-label="Seções das configurações">
+            {([
+              { id: 'escola', label: 'Escola' },
+              { id: 'professor', label: 'Professor(a)' },
+              { id: 'contato', label: 'Contato' },
+            ] as const).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex-1 min-h-9 px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                  activeTab === tab.id
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {activeTab === 'escola' && (
+          <>
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Nome da Escola / Instituição
             </label>
             <div className="relative">
-              <School className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <School className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
               <input
                 id="settings-school-name"
                 type="text"
@@ -119,14 +146,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               hint="Faça upload da imagem da logo para o cabeçalho dos impressos"
             />
           </div>
+          </>
+          )}
 
+          {activeTab === 'professor' && (
+          <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                 Nome do(a) Professor(a)
               </label>
               <div className="relative">
-                <User className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                <User className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
                 <input
                   id="settings-teacher-name"
                   type="text"
@@ -169,7 +200,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </select>
             </div>
           </div>
+          </>
+          )}
 
+          {activeTab === 'contato' && (
+          <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-1">
               <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Cidade</label>
@@ -207,6 +242,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
             </div>
           </div>
+          </>
+          )}
 
           {onShowTour && (
             <button

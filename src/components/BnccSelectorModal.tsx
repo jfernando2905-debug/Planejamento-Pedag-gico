@@ -88,7 +88,7 @@ export const BnccSelectorModal: React.FC<BnccSelectorModalProps> = ({
           <button
             id="bncc-modal-close-btn"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -97,7 +97,7 @@ export const BnccSelectorModal: React.FC<BnccSelectorModalProps> = ({
         {/* Search & Filters */}
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
             <input 
               id="bncc-search-input"
               type="text"
@@ -146,7 +146,7 @@ export const BnccSelectorModal: React.FC<BnccSelectorModalProps> = ({
         {/* List */}
         <div className="flex-1 overflow-y-auto p-4 space-y-2 divide-y divide-slate-100 dark:divide-slate-800">
           {filteredItems.length === 0 ? (
-            <div className="py-12 text-center text-slate-400 text-sm">
+            <div className="py-12 text-center text-slate-500 text-sm">
               Nenhum objetivo da BNCC encontrado com os filtros atuais.
             </div>
           ) : (
@@ -178,7 +178,7 @@ export const BnccSelectorModal: React.FC<BnccSelectorModalProps> = ({
                       <span className="text-xs text-slate-500 font-medium">
                         {item.fieldName}
                       </span>
-                      <span className="text-[10px] text-slate-400 ml-auto">
+                      <span className="text-xs text-slate-500 ml-auto">
                         {item.ageGroupCode}
                       </span>
                     </div>

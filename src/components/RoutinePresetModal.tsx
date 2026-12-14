@@ -224,7 +224,7 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
           <button
             onClick={onClose}
             aria-label="Fechar"
-            className="min-h-11 min-w-11 p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors flex items-center justify-center"
+            className="min-h-11 min-w-11 p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 transition-colors flex items-center justify-center"
           >
             <X className="w-5 h-5" />
           </button>
@@ -233,7 +233,7 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
         {/* Search & Mode Controls */}
         <div className="p-4 space-y-3 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
           <div className="relative">
-            <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+            <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
             <input
               type="text"
               value={searchTerm}
@@ -315,7 +315,7 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
               {/* List of Titles */}
               <div className="space-y-1.5 pt-1">
                 {filteredTitles.length === 0 ? (
-                  <p className="text-center py-6 text-xs text-slate-400">Nenhum título encontrado.</p>
+                  <p className="text-center py-6 text-xs text-slate-500">Nenhum título encontrado.</p>
                 ) : (
                   filteredTitles.map((title) => {
                     const isCustom = customTitles.includes(title);
@@ -337,7 +337,7 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
                         <div className="flex items-center gap-2 flex-1 min-w-0">
                           <span className="text-xs font-semibold truncate">{title}</span>
                           {isCustom && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 flex-shrink-0">
+                            <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 flex-shrink-0">
                               Personalizado
                             </span>
                           )}
@@ -349,7 +349,7 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
                             <button
                               type="button"
                               onClick={(e) => handleDeleteCustomTitle(title, e)}
-                              className="min-h-11 min-w-11 p-1 rounded hover:bg-red-100 dark:hover:bg-red-950/60 text-slate-400 hover:text-red-600 transition-colors flex items-center justify-center"
+                              className="min-h-11 min-w-11 p-1 rounded hover:bg-red-100 dark:hover:bg-red-950/60 text-slate-500 hover:text-red-600 transition-colors flex items-center justify-center"
                               title="Excluir este título personalizado"
                               aria-label="Excluir este título personalizado"
                             >
@@ -413,7 +413,7 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
               {/* List of Description Presets */}
               <div className="space-y-2 pt-1">
                 {filteredDescriptions.length === 0 ? (
-                  <p className="text-center py-6 text-xs text-slate-400">Nenhum modelo de descrição encontrado.</p>
+                  <p className="text-center py-6 text-xs text-slate-500">Nenhum modelo de descrição encontrado.</p>
                 ) : (
                   filteredDescriptions.map((desc) => {
                     const isCustom = desc.id.startsWith('custom-desc-');
@@ -431,21 +431,21 @@ export const RoutinePresetModal: React.FC<RoutinePresetModalProps> = ({
                           <span className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
                             <span>{desc.label}</span>
                             {isCustom && (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                              <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
                                 Personalizado
                               </span>
                             )}
                           </span>
 
                           <div className="flex items-center gap-1">
-                            <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <span className="text-xs font-semibold text-blue-600 dark:text-blue-400 opacity-0 group-hover:opacity-100 transition-opacity">
                               Usar este modelo
                             </span>
                             {isCustom && (
                               <button
                                 type="button"
                                 onClick={(e) => handleDeleteCustomDesc(desc.id, e)}
-                                className="min-h-11 min-w-11 p-1 rounded hover:bg-red-100 dark:hover:bg-red-950/60 text-slate-400 hover:text-red-600 transition-colors flex items-center justify-center"
+                                className="min-h-11 min-w-11 p-1 rounded hover:bg-red-100 dark:hover:bg-red-950/60 text-slate-500 hover:text-red-600 transition-colors flex items-center justify-center"
                                 title="Excluir este modelo"
                                 aria-label="Excluir este modelo"
                               >

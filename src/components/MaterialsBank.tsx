@@ -73,7 +73,7 @@ export const MaterialsBank: React.FC = () => {
       </div>
 
       <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+        <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
         <input 
           type="text"
           value={searchTerm}
@@ -91,12 +91,12 @@ export const MaterialsBank: React.FC = () => {
           >
             <div>
               <div className="font-bold text-xs text-slate-900 dark:text-white">{m.name}</div>
-              <div className="text-[10px] text-teal-600 dark:text-teal-400 font-semibold">{m.category}</div>
+              <div className="text-xs text-teal-600 dark:text-teal-400 font-semibold">{m.category}</div>
             </div>
 
             <button
               onClick={() => handleDelete(m.id)}
-              className="p-1 text-slate-400 hover:text-red-600"
+              className="p-1 text-slate-500 hover:text-red-600"
             >
               <Trash2 className="w-3.5 h-3.5" />
             </button>

@@ -35,7 +35,7 @@ export const PwaReloadPrompt: React.FC = () => {
         </div>
         <button
           onClick={close}
-          className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors"
+          className="text-slate-500 hover:text-white p-1 rounded-lg transition-colors"
           aria-label="Fechar"
         >
           <X className="w-4 h-4" />

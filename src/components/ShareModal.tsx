@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Share2, Search, Check } from 'lucide-react';
 import { loadApprovedTeachers, type ShareRecipient } from '../lib/sharing';
+import { normalizeText } from '../lib/storyUtils';
 import { PrimaryButton } from './PrimaryButton';
 
 interface ShareModalProps {
@@ -56,9 +57,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   if (!isOpen) return null;
 
+  const term = normalizeText(search);
   const filtered = recipients.filter(r =>
-    (r.displayName || '').toLowerCase().includes(search.toLowerCase()) ||
-    (r.email || '').toLowerCase().includes(search.toLowerCase()),
+    normalizeText(r.displayName || '').includes(term) ||
+    normalizeText(r.email || '').includes(term),
   );
 
   const toggle = (uid: string) => {
@@ -94,7 +96,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden">
         <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-3">
           <div>
             <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -109,7 +111,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           <button
             onClick={onClose}
             aria-label="Fechar"
-            className="min-h-11 min-w-11 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center shrink-0"
+            className="min-h-11 min-w-11 p-1.5 rounded-lg text-slate-500 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -117,7 +119,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
         <div className="p-5 space-y-3">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
             <input
               type="text"
               value={search}
@@ -128,11 +130,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           </div>
 
           {loading ? (
-            <p className="text-sm text-slate-400 text-center py-8 animate-pulse">Carregando professoras…</p>
+            <p className="text-sm text-slate-500 text-center py-8 animate-pulse">Carregando professoras…</p>
           ) : loadError ? (
             <p className="text-xs font-semibold text-red-600 dark:text-red-400 text-center py-6">{loadError}</p>
           ) : filtered.length === 0 ? (
-            <p className="text-sm text-slate-400 text-center py-8">
+            <p className="text-sm text-slate-500 text-center py-8">
               {recipients.length === 0
                 ? 'Nenhuma outra professora aprovada por enquanto.'
                 : 'Nenhuma professora encontrada com esse nome.'}
@@ -159,7 +161,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                     </span>
                     <span className="min-w-0">
                       <span className="block text-sm font-semibold text-slate-900 dark:text-white truncate">{r.displayName}</span>
-                      {r.email && <span className="block text-[11px] text-slate-500 truncate">{r.email}</span>}
+                      {r.email && <span className="block text-xs text-slate-500 truncate">{r.email}</span>}
                     </span>
                   </button>
                 );
@@ -168,7 +170,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           )}
 
           {initialSharedWith.length > 0 && (
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Já compartilhado com {initialSharedWith.length === 1 ? '1 professora' : `${initialSharedWith.length} professoras`}.
             </p>
           )}

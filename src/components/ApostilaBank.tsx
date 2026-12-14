@@ -5,6 +5,7 @@ import { loadUiValue, saveUiValue } from '../lib/uiState';
 import { auth } from '../lib/firebase';
 import { ConfirmModal } from './ConfirmModal';
 import { PrimaryButton } from './PrimaryButton';
+import { normalizeText } from '../lib/storyUtils';
 import {
   extractPdfText,
   uploadApostilaPdf,
@@ -48,13 +49,13 @@ export const ApostilaBank: React.FC<ApostilaBankProps> = ({
 
   const safeApostilas = Array.isArray(apostilas) ? apostilas : [];
 
-  // Busca no nome E no texto extraído do PDF (tema, semana, atividade).
-  const term = searchTerm.trim().toLowerCase();
+  // Busca no nome E no texto extraído do PDF (tema, semana, atividade), sem acento.
+  const term = normalizeText(searchTerm);
   const filtered = term
     ? safeApostilas.filter((a) => {
         if (!a) return false;
-        if ((a.name || '').toLowerCase().includes(term)) return true;
-        if ((a.searchText || '').toLowerCase().includes(term)) return true;
+        if (normalizeText(a.name || '').includes(term)) return true;
+        if (normalizeText(a.searchText || '').includes(term)) return true;
         return false;
       })
     : safeApostilas;
@@ -169,7 +170,7 @@ export const ApostilaBank: React.FC<ApostilaBankProps> = ({
       </div>
 
       <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+        <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
         <input
           type="text"
           value={searchTerm}
@@ -180,17 +181,17 @@ export const ApostilaBank: React.FC<ApostilaBankProps> = ({
       </div>
 
       {loading ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm animate-pulse">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-500 text-sm animate-pulse">
           Carregando…
         </div>
       ) : filtered.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-500 text-sm">
           {safeApostilas.length === 0
             ? 'Nenhuma apostila no banco ainda. O administrador pode subir a primeira apostila do método.'
             : 'Nenhuma apostila encontrada para essa busca.'}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4 gap-4">
           {filtered.map((a) => (
             <div key={a.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-sm flex flex-col justify-between space-y-3">
               <div>
@@ -198,9 +199,9 @@ export const ApostilaBank: React.FC<ApostilaBankProps> = ({
                   <FileText className="w-10 h-10 opacity-40" />
                 </div>
                 {a.textExtracted ? (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Texto extraído — dá para buscar</span>
+                  <span className="text-xs font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Texto extraído — dá para buscar</span>
                 ) : (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">Só visualização (PDF escaneado)</span>
+                  <span className="text-xs font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">Só visualização (PDF escaneado)</span>
                 )}
                 <h3 className="font-bold text-base text-slate-900 dark:text-white mt-1">{a.name}</h3>
                 <p className="text-xs text-slate-500 font-medium">
@@ -216,7 +217,7 @@ export const ApostilaBank: React.FC<ApostilaBankProps> = ({
                   href={a.fileUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="min-h-11 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[11px] flex items-center gap-1.5"
+                  className="min-h-11 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5"
                   title="Abrir o PDF em uma nova aba"
                 >
                   <Eye className="w-3.5 h-3.5" />
@@ -225,7 +226,7 @@ export const ApostilaBank: React.FC<ApostilaBankProps> = ({
                 <a
                   href={a.fileUrl}
                   download={a.name}
-                  className="min-h-11 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-[11px] flex items-center gap-1.5"
+                  className="min-h-11 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs flex items-center gap-1.5"
                   title="Baixar o PDF"
                 >
                   <Download className="w-3.5 h-3.5" />
@@ -234,7 +235,7 @@ export const ApostilaBank: React.FC<ApostilaBankProps> = ({
                 {onUseInPlanning && (
                   <button
                     onClick={() => onUseInPlanning(a)}
-                    className="min-h-11 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] flex items-center gap-1.5"
+                    className="min-h-11 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5"
                     title="Vincular esta apostila a um planejamento"
                   >
                     <Link2 className="w-3.5 h-3.5" />
@@ -245,7 +246,7 @@ export const ApostilaBank: React.FC<ApostilaBankProps> = ({
                   <button
                     onClick={() => setItemToDelete(a)}
                     aria-label="Excluir apostila"
-                    className="min-h-11 min-w-11 p-1.5 text-slate-400 hover:text-red-600 rounded-lg flex items-center justify-center"
+                    className="min-h-11 min-w-11 p-1.5 text-slate-500 hover:text-red-600 rounded-lg flex items-center justify-center"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -302,7 +303,7 @@ export const ApostilaBank: React.FC<ApostilaBankProps> = ({
                   <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
                     {file ? file.name : 'Clique para escolher o PDF da apostila'}
                   </p>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                     Somente PDF, até {MAX_APOSTILA_MB} MB. O texto do PDF é extraído para a busca funcionar.
                   </p>
                 </div>

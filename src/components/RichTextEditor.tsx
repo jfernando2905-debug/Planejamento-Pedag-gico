@@ -189,7 +189,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             {label}
           </label>
         )}
-        <div className="border border-slate-300 dark:border-slate-700 rounded-xl p-3 bg-white dark:bg-slate-800 text-sm text-slate-400 italic">
+        <div className="border border-slate-300 dark:border-slate-700 rounded-xl p-3 bg-white dark:bg-slate-800 text-sm text-slate-500 italic">
           Carregando editor de texto…
         </div>
       </div>
@@ -289,7 +289,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <select
             onChange={handleFontSizeChange}
             value={editor.getAttributes('textStyle').fontSize || ''}
-            className="h-11 px-1.5 text-[11px] font-medium bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 rounded focus:outline-none"
+            className="h-11 px-1.5 text-xs font-medium bg-white dark:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 rounded focus:outline-none"
             title="Tamanho da fonte" aria-label="Tamanho da fonte"
           >
             {FONT_SIZES.map((size) => (
@@ -316,7 +316,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
 
             {showColorPicker && (
               <div className="absolute top-full left-0 mt-1 z-30 p-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg flex flex-col gap-1 min-w-[120px]">
-                <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-1">
+                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider px-1">
                   Cor do texto
                 </span>
                 <div className="grid grid-cols-4 gap-1">
@@ -332,7 +332,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
                         }
                         setShowColorPicker(false);
                       }}
-                      className="w-11 h-11 rounded-full border border-slate-300 flex items-center justify-center text-[10px] hover:scale-110 transition-transform"
+                      className="w-11 h-11 rounded-full border border-slate-300 flex items-center justify-center text-xs hover:scale-110 transition-transform"
                       style={{ backgroundColor: c.value || '#000000' }}
                       title={c.label} aria-label={c.label}
                     />
@@ -359,7 +359,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
 
             {showHighlightPicker && (
               <div className="absolute top-full left-0 mt-1 z-30 p-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg flex flex-col gap-1 min-w-[120px]">
-                <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider px-1">
+                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider px-1">
                   Destaque
                 </span>
                 <div className="grid grid-cols-3 gap-1">
@@ -553,7 +553,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         <div className="relative cursor-text">
           <EditorContent editor={editor} />
           {editor.isEmpty && placeholder && (
-            <div className="absolute top-3 left-3 text-slate-400 dark:text-slate-500 text-sm pointer-events-none italic">
+            <div className="absolute top-3 left-3 text-slate-500 dark:text-slate-500 text-sm pointer-events-none italic">
               {placeholder}
             </div>
           )}

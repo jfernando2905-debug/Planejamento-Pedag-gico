@@ -68,7 +68,7 @@ export const BibleLessonSelectorModal: React.FC<BibleLessonSelectorModalProps> =
         {/* Search Bar */}
         <div className="p-4 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
             <input
               type="text"
               value={searchTerm}
@@ -101,12 +101,12 @@ export const BibleLessonSelectorModal: React.FC<BibleLessonSelectorModalProps> =
                         {lesson.title}
                       </h3>
                       {lesson.passage && (
-                        <span className="px-2.5 py-0.5 rounded-lg bg-indigo-100 dark:bg-indigo-950/80 text-indigo-800 dark:text-indigo-300 text-[11px] font-bold border border-indigo-200 dark:border-indigo-800">
+                        <span className="px-2.5 py-0.5 rounded-lg bg-indigo-100 dark:bg-indigo-950/80 text-indigo-800 dark:text-indigo-300 text-xs font-bold border border-indigo-200 dark:border-indigo-800">
                           📖 {lesson.passage}
                         </span>
                       )}
                       {lesson.principle && (
-                        <span className="px-2.5 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 text-[11px] font-bold border border-amber-200 dark:border-amber-800">
+                        <span className="px-2.5 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 text-xs font-bold border border-amber-200 dark:border-amber-800">
                           ✨ {lesson.principle}
                         </span>
                       )}
@@ -127,7 +127,7 @@ export const BibleLessonSelectorModal: React.FC<BibleLessonSelectorModalProps> =
                 </div>
 
                 {lesson.keyVerse && (
-                  <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 text-[11px] text-amber-900 dark:text-amber-200 italic flex items-start gap-2">
+                  <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 text-xs text-amber-900 dark:text-amber-200 italic flex items-start gap-2">
                     <Quote className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
                     <span><strong>Versículo Chave:</strong> "{lesson.keyVerse}"</span>
                   </div>
@@ -140,7 +140,7 @@ export const BibleLessonSelectorModal: React.FC<BibleLessonSelectorModalProps> =
                 )}
 
                 {lesson.development && (
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 text-[11px] text-slate-600 dark:text-slate-300 whitespace-pre-line line-clamp-3">
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs text-slate-600 dark:text-slate-300 whitespace-pre-line line-clamp-3">
                     {lesson.development}
                   </div>
                 )}

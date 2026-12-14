@@ -164,7 +164,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
             <h1 className="font-black text-base sm:text-lg bg-gradient-to-r from-blue-700 via-indigo-700 to-slate-900 dark:from-blue-400 dark:to-indigo-300 bg-clip-text text-transparent leading-tight">
               CCC Planejamento
             </h1>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
               Gestão Pedagógica para Professores
             </p>
           </div>
@@ -216,7 +216,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
                 </div>
                 <div>
                   <h4 className="text-xs font-bold text-slate-900 dark:text-white">Alinhado à BNCC</h4>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Campos de experiências, direitos e códigos oficiais inseridos facilmente.</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Campos de experiências, direitos e códigos oficiais inseridos facilmente.</p>
                 </div>
               </div>
 
@@ -226,7 +226,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
                 </div>
                 <div>
                   <h4 className="text-xs font-bold text-slate-900 dark:text-white">Bancos Pedagógicos</h4>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Histórias infantis, músicas, brincadeiras e materiais com 1 clique.</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Histórias infantis, músicas, brincadeiras e materiais com 1 clique.</p>
                 </div>
               </div>
 
@@ -236,7 +236,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
                 </div>
                 <div>
                   <h4 className="text-xs font-bold text-slate-900 dark:text-white">Nuvem e Exportação</h4>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Gere PDF e DOCX formatados para impressão e envio escolar.</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Gere PDF e DOCX formatados para impressão e envio escolar.</p>
                 </div>
               </div>
 
@@ -246,7 +246,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
                 </div>
                 <div>
                   <h4 className="text-xs font-bold text-slate-900 dark:text-white">Assistente IA</h4>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Sugestões de aulas e atividades adaptadas à sua turma.</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Sugestões de aulas e atividades adaptadas à sua turma.</p>
                 </div>
               </div>
             </div>
@@ -301,13 +301,13 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
                 <span>Entrar com o Google</span>
               </button>
 
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center -mt-2 mb-4 leading-relaxed">
+              <p className="text-xs text-slate-500 dark:text-slate-400 text-center -mt-2 mb-4 leading-relaxed">
                 Primeiro acesso com Google? Sua conta será criada e aguardará a aprovação do administrador.
               </p>
 
               <div className="relative my-4">
                 <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-slate-200 dark:border-slate-800" /></div>
-                <div className="relative flex justify-center text-xs uppercase"><span className="bg-white dark:bg-slate-900 px-2 text-slate-400">ou com email</span></div>
+                <div className="relative flex justify-center text-xs uppercase"><span className="bg-white dark:bg-slate-900 px-2 text-slate-500">ou com email</span></div>
               </div>
 
               {/* Form */}
@@ -315,7 +315,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Email</label>
                   <div className="relative">
-                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
                     <input 
                       id="login-gate-email-input"
                       type="email"
@@ -330,7 +330,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Senha</label>
                   <div className="relative">
-                    <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                    <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
                     <input 
                       id="login-gate-password-input"
                       type="password"
@@ -385,7 +385,7 @@ export const LoginGate: React.FC<LoginGateProps> = ({ darkMode, setDarkMode }) =
       </main>
 
       {/* Footer */}
-      <footer className="w-full max-w-7xl mx-auto px-4 sm:px-8 py-4 text-center text-xs text-slate-400 dark:text-slate-500 relative z-10">
+      <footer className="w-full max-w-7xl mx-auto px-4 sm:px-8 py-4 text-center text-xs text-slate-500 dark:text-slate-500 relative z-10">
         <p>© {new Date().getFullYear()} Planejamento Educação Infantil BNCC • Todos os direitos reservados</p>
       </footer>
 

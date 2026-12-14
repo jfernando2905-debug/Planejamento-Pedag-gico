@@ -126,7 +126,7 @@ export const WeeklyBnccSummaryModal: React.FC<WeeklyBnccSummaryModalProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors"
+            className="p-1.5 rounded-xl text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -141,7 +141,7 @@ export const WeeklyBnccSummaryModal: React.FC<WeeklyBnccSummaryModalProps> = ({
               <div className="text-2xl font-extrabold text-sky-900 dark:text-white">
                 {stats.totalUniqueCodes}
               </div>
-              <span className="text-[11px] text-sky-700/80 dark:text-sky-400">mobilizados nesta semana</span>
+              <span className="text-xs text-sky-700/80 dark:text-sky-400">mobilizados nesta semana</span>
             </div>
 
             <div className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-1">
@@ -149,7 +149,7 @@ export const WeeklyBnccSummaryModal: React.FC<WeeklyBnccSummaryModalProps> = ({
               <div className="text-2xl font-extrabold text-emerald-900 dark:text-white">
                 {stats.rightsMobilized.length} / 6
               </div>
-              <span className="text-[11px] text-emerald-700/80 dark:text-emerald-400">garantidos no planejamento</span>
+              <span className="text-xs text-emerald-700/80 dark:text-emerald-400">garantidos no planejamento</span>
             </div>
 
             <div className="p-4 rounded-2xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 space-y-1">
@@ -157,7 +157,7 @@ export const WeeklyBnccSummaryModal: React.FC<WeeklyBnccSummaryModalProps> = ({
               <div className="text-2xl font-extrabold text-purple-900 dark:text-white">
                 {Object.values(stats.fieldCounts).filter(c => c > 0).length} / 5
               </div>
-              <span className="text-[11px] text-purple-700/80 dark:text-purple-400">campos de experiências ativos</span>
+              <span className="text-xs text-purple-700/80 dark:text-purple-400">campos de experiências ativos</span>
             </div>
           </div>
 
@@ -216,13 +216,13 @@ export const WeeklyBnccSummaryModal: React.FC<WeeklyBnccSummaryModalProps> = ({
                     className={`p-3 rounded-xl border flex items-center gap-2.5 ${
                       isPresent
                         ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
-                        : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 text-slate-400 opacity-60'
+                        : 'bg-slate-50 dark:bg-slate-800/40 border-slate-200 dark:border-slate-800 text-slate-500 opacity-60'
                     }`}
                   >
                     <CheckCircle2 className={`w-4 h-4 shrink-0 ${isPresent ? 'text-emerald-600' : 'text-slate-300 dark:text-slate-600'}`} />
                     <div>
                       <div className="font-bold text-xs">{r.name}</div>
-                      <div className="text-[10px] opacity-80">{isPresent ? 'Mobilizado' : 'Não vinculado'}</div>
+                      <div className="text-xs opacity-80">{isPresent ? 'Mobilizado' : 'Não vinculado'}</div>
                     </div>
                   </div>
                 );
@@ -237,7 +237,7 @@ export const WeeklyBnccSummaryModal: React.FC<WeeklyBnccSummaryModalProps> = ({
             </h3>
 
             {stats.uniqueItems.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-400 border border-dashed rounded-2xl">
+              <div className="p-6 text-center text-xs text-slate-500 border border-dashed rounded-2xl">
                 Nenhum código da BNCC foi adicionado aos blocos de rotina ou às aulas desta semana.
               </div>
             ) : (
@@ -256,11 +256,11 @@ export const WeeklyBnccSummaryModal: React.FC<WeeklyBnccSummaryModalProps> = ({
                           <span className="font-extrabold text-xs px-2 py-0.5 rounded-md bg-slate-900 text-white dark:bg-white dark:text-slate-900">
                             {item.code}
                           </span>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${visual.badgeBg}`}>
+                          <span className={`text-xs font-bold px-2 py-0.5 rounded-md ${visual.badgeBg}`}>
                             {item.fieldName}
                           </span>
                         </div>
-                        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                           Utilizado {timesUsed}x nesta semana
                         </span>
                       </div>

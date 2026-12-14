@@ -348,7 +348,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
         <button
           type="button"
           onClick={() => setShowUrlInput(!showUrlInput)}
-          className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold hover:underline flex items-center gap-1"
+          className="text-xs text-blue-600 dark:text-blue-400 font-semibold hover:underline flex items-center gap-1"
         >
           <LinkIcon className="w-3 h-3" />
           <span>{showUrlInput ? 'Upload de Arquivo' : 'Inserir URL da Web'}</span>
@@ -401,7 +401,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
               <p className="text-xs font-bold text-slate-800 dark:text-slate-200">
                 {isDragging ? 'Solte a imagem aqui' : 'Clique ou arraste imagens aqui'}
               </p>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {hint}
               </p>
             </div>
@@ -410,7 +410,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
       )}
 
       {pendingFiles.length > 0 && (
-        <button type="button" onClick={() => handleFiles(pendingFiles)} className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 hover:underline">
+        <button type="button" onClick={() => handleFiles(pendingFiles)} className="text-xs font-semibold text-amber-700 dark:text-amber-300 hover:underline">
           Tentar novamente o envio de {pendingFiles.length} imagem(ns)
         </button>
       )}
@@ -424,7 +424,7 @@ export const ImageUploader: React.FC<ImageUploaderProps> = ({
 
       {/* Per-file upload state */}
       {fileStates.length > 0 && (
-        <ul className="space-y-1 text-[11px] font-medium">
+        <ul className="space-y-1 text-xs font-medium">
           {fileStates.map((entry, idx) => (
             <li key={idx} className={entry.status === 'error' ? 'text-red-600 dark:text-red-400' : entry.status === 'done' ? 'text-emerald-600 dark:text-emerald-400' : 'text-blue-600 dark:text-blue-400'}>
               {entry.status === 'done' ? '✓ ' : entry.status === 'error' ? '✕ ' : '… '}

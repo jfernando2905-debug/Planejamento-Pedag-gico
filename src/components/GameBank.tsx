@@ -5,15 +5,20 @@ import { loadUiValue, saveUiValue } from '../lib/uiState';
 import { auth } from '../lib/firebase';
 import { ConfirmModal } from './ConfirmModal';
 import { PrimaryButton } from './PrimaryButton';
+import { normalizeText } from '../lib/storyUtils';
 
 interface GameBankProps {
   games: Game[];
   onSaveGame: (game: Game) => void;
   onDeleteGame: (id: string) => void;
   loading?: boolean;
+  /** Oculta os itens de exemplo do banco (controlado no App). */
+  hideSamples?: boolean;
+  onToggleHideSamples?: () => void;
 }
 
-export const GameBank: React.FC<GameBankProps> = ({ games = [], onSaveGame, onDeleteGame, loading = false }) => {
+
+export const GameBank: React.FC<GameBankProps> = ({ games = [], onSaveGame, onDeleteGame, loading = false, hideSamples = false, onToggleHideSamples }) => {
   const [searchTerm, setSearchTerm] = useState(() => loadUiValue('pp:game-bank:search', ''));
   useEffect(() => { saveUiValue('pp:game-bank:search', searchTerm); }, [searchTerm]);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -29,10 +34,11 @@ export const GameBank: React.FC<GameBankProps> = ({ games = [], onSaveGame, onDe
 
   const safeGames = Array.isArray(games) ? games : [];
 
-  const filtered = safeGames.filter(g => 
+  const term = normalizeText(searchTerm);
+  const filtered = safeGames.filter(g =>
     g && (
-      (g.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (g.category || '').toLowerCase().includes(searchTerm.toLowerCase())
+      normalizeText(g.name || '').includes(term) ||
+      normalizeText(g.category || '').includes(term)
     )
   );
 
@@ -96,42 +102,55 @@ export const GameBank: React.FC<GameBankProps> = ({ games = [], onSaveGame, onDe
         </button>
       </div>
 
-      <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-        <input 
-          type="text"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Pesquisar brincadeira ou categoria..."
-          className="w-full pl-9 pr-4 py-2.5 text-xs sm:text-sm rounded-xl border bg-white dark:bg-slate-900 outline-none"
-        />
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Pesquisar brincadeira ou categoria..."
+            className="w-full pl-9 pr-4 py-2.5 text-xs sm:text-sm rounded-xl border bg-white dark:bg-slate-900 outline-none"
+          />
+        </div>
+        {onToggleHideSamples && (
+          <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={hideSamples}
+              onChange={onToggleHideSamples}
+              className="h-4 w-4 accent-blue-600"
+            />
+            Ocultar exemplos
+          </label>
+        )}
       </div>
 
       {loading ? (
-<div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm animate-pulse">
+<div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-500 text-sm animate-pulse">
           Carregando…
         </div>
       ) : filtered.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-500 text-sm">
           Nenhuma brincadeira encontrada no banco.
         </div>
       ) : (
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4 gap-4">
         {filtered.map(g => (
           <div key={g.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-3 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-1">
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">{g.category}</span>
-                <span className="text-[10px] text-slate-400">{g.ageRange}</span>
+                <span className="text-xs font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800">{g.category}</span>
+                <span className="text-xs text-slate-500">{g.ageRange}</span>
               </div>
-              <h3 className="font-bold text-base text-slate-900 dark:text-white">{g.name}{g.isSample && <span className="ml-2 align-middle text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}</h3>
+              <h3 className="font-bold text-base text-slate-900 dark:text-white">{g.name}{g.isSample && <span className="ml-2 align-middle text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}</h3>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-2 line-clamp-4">{g.description}</p>
-              {g.materials && <p className="text-[11px] text-slate-500 mt-2"><strong>Materiais:</strong> {g.materials}</p>}
+              {g.materials && <p className="text-xs text-slate-500 mt-2"><strong>Materiais:</strong> {g.materials}</p>}
             </div>
 
             <div className="pt-2 border-t flex justify-end gap-1">
               <button onClick={() => openModal(g)} aria-label="Editar brincadeira" className="min-h-11 min-w-11 p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg flex items-center justify-center"><Edit2 className="w-4 h-4" /></button>
-              <button onClick={() => setItemToDelete(g)} aria-label="Excluir brincadeira" className="min-h-11 min-w-11 p-1.5 text-slate-400 hover:text-red-600 rounded-lg flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
+              <button onClick={() => setItemToDelete(g)} aria-label="Excluir brincadeira" className="min-h-11 min-w-11 p-1.5 text-slate-500 hover:text-red-600 rounded-lg flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
             </div>
           </div>
         ))}

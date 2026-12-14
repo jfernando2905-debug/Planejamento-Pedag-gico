@@ -8,6 +8,7 @@ import {
   ArrowDown, 
   ChevronUp,
   ChevronDown,
+  ChevronRight,
   Clock, 
   BookOpen, 
   Sparkles, 
@@ -220,6 +221,20 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   
   // Toast & Import Modal states
   const [toastMessage, setToastMessage] = useState<string>('');
+  // Item 10 (UX desktop): toast de erro, no mesmo padrão visual do toast de
+  // sucesso (só muda a cor/ícone) — substitui os alert() nativos do editor.
+  const [errorToastMessage, setErrorToastMessage] = useState<string>('');
+  const showErrorToast = (message: string) => {
+    setErrorToastMessage(message);
+    setTimeout(() => setErrorToastMessage(''), 5000);
+  };
+  // Item 3 (UX desktop): visão Dia | Semana do editor; a escolha persiste
+  // na sessão, no mesmo padrão dos filtros do Banco de Aulas.
+  const [editorView, setEditorView] = useState<'dia' | 'semana'>(() => {
+    const saved = loadUiValue<string>('pp:editor:view', 'dia');
+    return saved === 'semana' ? 'semana' : 'dia';
+  });
+  useEffect(() => { saveUiValue('pp:editor:view', editorView); }, [editorView]);
   const [importSearchTerm, setImportSearchTerm] = useState<string>(() => loadUiValue('pp:editor:import-search', ''));
   const [importSubjectFilter, setImportSubjectFilter] = useState<string>(() => loadUiValue('pp:editor:import-subject', 'todos'));
   useEffect(() => { saveUiValue('pp:editor:import-search', importSearchTerm); }, [importSearchTerm]);
@@ -293,7 +308,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
       setToastMessage(`Descrição da rotina "${routineItem.title || 'Rotina'}" gerada com IA!`);
       setTimeout(() => setToastMessage(''), 3500);
     } catch (err: any) {
-      alert(err?.message || 'Falha ao gerar rotina com IA');
+      showErrorToast(err?.message || 'Falha ao gerar rotina com IA');
     } finally {
       setGeneratingRoutineId(null);
     }
@@ -341,7 +356,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
       setBlockAiPreview(updatedLesson);
       setBlockAiConfirmOverwrite(false);
     } catch (err: any) {
-      alert(err?.message || 'Falha ao gerar conteúdo da aula com IA');
+      showErrorToast(err?.message || 'Falha ao gerar conteúdo da aula com IA');
     } finally {
       setIsGeneratingBlockLesson(false);
     }
@@ -437,7 +452,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
 
   const handleSave = async (): Promise<boolean> => {
     if (!auth.currentUser?.uid) {
-      alert('Você precisa estar autenticado para salvar planejamentos.');
+      showErrorToast('Você precisa estar autenticado para salvar planejamentos.');
       return false;
     }
     setSaveStatus('Salvando...');
@@ -452,7 +467,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
           return false;
         }
         setSaveStatus(res.error || 'Erro ao salvar no Firebase');
-        alert(`Erro ao salvar no Firebase: ${res.error}`);
+        showErrorToast(`Erro ao salvar no Firebase: ${res.error}`);
         return false;
       } else {
         // Mark as clean only after Firestore confirms successful save.
@@ -472,7 +487,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
       }
     } catch (e: any) {
       setSaveStatus('Erro ao salvar');
-      alert(e?.message || 'Erro ao persistir no Firebase');
+      showErrorToast(e?.message || 'Erro ao persistir no Firebase');
       return false;
     }
   };
@@ -499,7 +514,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
         return;
       }
       if (res && res.success === false) {
-        alert(`Erro ao salvar: ${res.error || 'tente novamente.'}`);
+        showErrorToast(`Erro ao salvar: ${res.error || 'tente novamente.'}`);
         return;
       }
       setLastSavedSnapshot(getPlanningComparisonSignature(currentPlanning));
@@ -540,7 +555,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
         return;
       }
       if (res && res.success === false) {
-        alert(`Erro ao salvar a mesclagem: ${res.error || 'tente novamente.'}`);
+        showErrorToast(`Erro ao salvar a mesclagem: ${res.error || 'tente novamente.'}`);
         return;
       }
       setLastSavedSnapshot(getPlanningComparisonSignature(merged));
@@ -838,6 +853,21 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
     }
   }, [isDirty]);
 
+  // Item 4 (UX desktop, parcial): Ctrl+S / Cmd+S salva o planejamento sem
+  // recarregar a página. Esc e "/" ficam para a frente global de atalhos.
+  const handleSaveRef = useRef(handleSave);
+  useEffect(() => { handleSaveRef.current = handleSave; });
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleSaveRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   // Item 3: com um modal do editor aberto, Voltar fecha o modal em vez de
   // sair da tela. A tela de conflito de salvamento NÃO entra aqui: ela
   // exige uma decisão explícita e não pode ser descartada com Voltar.
@@ -961,6 +991,21 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
     setToastMessage(`Datas atualizadas (${weekData.daysDdMm.segunda} a ${weekData.daysDdMm.sexta})!`);
     setTimeout(() => setToastMessage(''), 3500);
   };
+
+  // Item 3 (UX desktop): resumo da semana para a visão Semana — contagem
+  // de rotinas e aulas por dia; dia sem nenhum item é "incompleto".
+  const weekDaySummaries = DAYS_KEYS.map((key) => {
+    const dayObj = currentPlanning.days[key];
+    const routineCount = dayObj?.routine?.length || 0;
+    const lessonCount = dayObj?.lessons?.length || 0;
+    return {
+      key,
+      routineCount,
+      lessonCount,
+      hasContent: routineCount + lessonCount > 0,
+      dateLabel: getDayFullDateBr(currentPlanning.startDate, DAYS_KEYS.indexOf(key)) || dayObj?.dateStr || ''
+    };
+  });
 
   // Helper for current day
   const currentDay = currentPlanning.days[activeDayKey] || {
@@ -1249,7 +1294,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 • Turno: <strong className="text-slate-700 dark:text-slate-200">{currentPlanning.period || settings?.defaultPeriod || 'Vespertino'}</strong>
               </span>
               {currentPlanning.startDate && (
-                <span className="text-slate-400 dark:text-slate-500">
+                <span className="text-slate-500 dark:text-slate-500">
                   ({formatIsoToBrDate(currentPlanning.startDate)} a {formatIsoToBrDate(currentPlanning.endDate)})
                 </span>
               )}
@@ -1311,7 +1356,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             <span>{persistenceState === 'saving' ? 'Salvando...' : 'Salvar'}</span>
           </PrimaryButton>
           {(persistenceState === 'error' || persistenceState === 'offline/pending') && (
-            <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 max-w-56">{persistenceMessage || 'Rascunho local preservado'}</span>
+            <span className="text-xs font-semibold text-amber-700 dark:text-amber-300 max-w-56">{persistenceMessage || 'Rascunho local preservado'}</span>
           )}
         </div>
       </div>
@@ -1358,7 +1403,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3 text-xs">
           <div>
             <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">Escola / Instituição</label>
             <input 
@@ -1517,7 +1562,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 href={linked.fileUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="min-h-11 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[11px] flex items-center gap-1.5"
+                className="min-h-11 px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center gap-1.5"
               >
                 <Eye className="w-3.5 h-3.5" />
                 <span>Ver PDF</span>
@@ -1529,7 +1574,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
           <button
             type="button"
             onClick={() => onUnlinkApostila?.()}
-            className="min-h-11 px-3 py-1.5 rounded-lg text-teal-800 dark:text-teal-200 font-bold text-[11px] hover:bg-teal-100 dark:hover:bg-teal-900/60"
+            className="min-h-11 px-3 py-1.5 rounded-lg text-teal-800 dark:text-teal-200 font-bold text-xs hover:bg-teal-100 dark:hover:bg-teal-900/60"
           >
             Desvincular
           </button>
@@ -1538,8 +1583,85 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
 
       {/* Days Tabs (Segunda a Sexta) */}
       <div className="space-y-4">
+        {/* Item 3 (UX desktop): seletor Dia | Semana junto às abas. A visão
+            da semana é só resumo/leitura — a edição continua na visão de dia. */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1 rounded-2xl bg-slate-200 dark:bg-slate-800 p-1" role="group" aria-label="Visão do editor">
+            <button
+              type="button"
+              onClick={() => setEditorView('dia')}
+              aria-pressed={editorView === 'dia'}
+              className={`min-h-9 px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${editorView === 'dia' ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-md' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}
+            >
+              Dia
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditorView('semana')}
+              aria-pressed={editorView === 'semana'}
+              className={`min-h-9 px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${editorView === 'semana' ? 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-400 shadow-md' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}`}
+            >
+              Semana
+            </button>
+          </div>
+          {editorView === 'semana' && (
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Resumo da semana — toque num dia para abrir e editar.
+            </p>
+          )}
+        </div>
+
+        {/* Item 3 (UX desktop): visão da semana — os 5 dias em linhas, só
+            leitura/resumo. Clicar num dia volta para a visão daquele dia. */}
+        {editorView === 'semana' && (
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm overflow-hidden">
+            <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-slate-100 dark:border-slate-800">
+              <Calendar className="w-4 h-4 text-blue-600" />
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Visão da semana</h3>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                {currentPlanning.week || 'Semana'}
+                {currentPlanning.startDate ? ` (${formatIsoToBrDate(currentPlanning.startDate)} a ${formatIsoToBrDate(currentPlanning.endDate)})` : ''}
+              </span>
+            </div>
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+              {weekDaySummaries.map((day) => (
+                <li key={day.key}>
+                  <button
+                    type="button"
+                    onClick={() => { onActiveDayChange(day.key); setEditorView('dia'); }}
+                    className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors"
+                    title={`Abrir ${DAY_LABELS[day.key]} para editar`}
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-sm font-bold text-slate-900 dark:text-white">{DAY_LABELS[day.key]}</span>
+                      <span className="block text-xs text-slate-500 dark:text-slate-400">{day.dateLabel || 'Sem data definida'}</span>
+                    </span>
+                    <span className="flex items-center gap-2 shrink-0">
+                      {day.hasContent ? (
+                        <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                          {day.routineCount} {day.routineCount === 1 ? 'rotina' : 'rotinas'} • {day.lessonCount} {day.lessonCount === 1 ? 'aula' : 'aulas'}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 px-2.5 py-1 text-xs font-bold">
+                          <AlertTriangle className="w-3 h-3" />
+                          Incompleto — sem conteúdo
+                        </span>
+                      )}
+                      <ChevronRight className="w-4 h-4 text-slate-500" />
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-800">
+              A visão da semana é só um resumo — a edição continua na visão de um dia.
+            </p>
+          </div>
+        )}
+
         {/* Item 2 (Top 5): abas fixas logo abaixo da barra de ações ao rolar.
             O `top` usa a altura medida da barra, que varia no celular. */}
+        {editorView === 'dia' && (
         <div
           className="sticky z-30 flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1.5 bg-slate-200 dark:bg-slate-800 rounded-2xl shadow-sm"
           style={actionBarHeight ? { top: actionBarHeight } : undefined}
@@ -1562,15 +1684,17 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 }`}
               >
                 <span>{DAY_LABELS[key]}</span>
-                <span className="text-[10px] font-medium opacity-75">
+                <span className="text-xs font-medium opacity-75">
                   {getDayFullDateBr(currentPlanning.startDate, DAYS_KEYS.indexOf(key)) || dayObj?.dateStr || ''} • {lessonCount} aula(s)
                 </span>
               </button>
             );
           })}
         </div>
+        )}
 
         {/* Current Day Active Workspace */}
+        {editorView === 'dia' && (
         <div className="space-y-6">
           
           {/* Day SubHeader & Date Config */}
@@ -1715,7 +1839,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
 
                       {/* Ações do item: só menu "⋯" + excluir (o resto vai para o menu).
                           A ação de expandir/editar do card é o recolher/expandir da frente do item 2. */}
-                      <div className="flex items-center gap-1 text-slate-400 shrink-0">
+                      <div className="flex items-center gap-1 text-slate-500 shrink-0">
                         {/* Item 2 (Top 5): recolher/expandir este bloco */}
                         <button
                           type="button"
@@ -1798,7 +1922,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDeleteRoutine(item.id)}
-                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-red-100 dark:hover:bg-red-950/40 text-slate-400 hover:text-red-600"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-red-100 dark:hover:bg-red-950/40 text-slate-500 hover:text-red-600"
                           title="Excluir item"
                           aria-label="Excluir item"
                         >
@@ -1822,7 +1946,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                             ? truncateText(stripHtmlToText(item.description || ''), 140)
                             : 'Sem descrição — toque para expandir e preencher.'}
                         </span>
-                        <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                        <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-semibold">
                           {(item.bnccCodes?.length || 0) > 0 && (
                             <span className="px-1.5 py-0.5 rounded-md bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200">
                               {item.bnccCodes!.length} código(s) BNCC
@@ -1850,14 +1974,14 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                     {expandedTitleItemId === item.id && (
                       <div className="p-3 bg-blue-50/90 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded-xl space-y-2 animate-in fade-in duration-150">
                         <div className="flex items-center justify-between">
-                          <span className="text-[11px] font-bold text-blue-900 dark:text-blue-200 flex items-center gap-1">
+                          <span className="text-xs font-bold text-blue-900 dark:text-blue-200 flex items-center gap-1">
                             <ListChecks className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                             <span>Selecione um Modelo de Título:</span>
                           </span>
                           <button
                             type="button"
                             onClick={() => setExpandedTitleItemId(null)}
-                            className="min-h-11 px-2 text-[10px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
+                            className="min-h-11 px-2 text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline"
                           >
                             Recolher ▲
                           </button>
@@ -1883,7 +2007,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                                 handleUpdateRoutine(item.id, 'title', titleOpt);
                                 setExpandedTitleItemId(null);
                               }}
-                              className={`min-h-11 px-2.5 py-1.5 rounded-lg text-left text-[11px] font-semibold border transition-all ${
+                              className={`min-h-11 px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold border transition-all ${
                                 item.title === titleOpt
                                   ? 'bg-blue-600 text-white border-blue-600 font-bold'
                                   : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-blue-200 dark:border-blue-800/60 hover:bg-blue-100 dark:hover:bg-blue-900/60'
@@ -1900,7 +2024,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                               setRoutinePresetTarget({ routineId: item.id, mode: 'title', currentValue: item.title });
                               setExpandedTitleItemId(null);
                             }}
-                            className="min-h-11 px-2 text-[11px] font-bold text-blue-700 dark:text-blue-300 hover:underline flex items-center gap-1"
+                            className="min-h-11 px-2 text-xs font-bold text-blue-700 dark:text-blue-300 hover:underline flex items-center gap-1"
                           >
                             <span>Ver todos / Gerenciar títulos...</span>
                           </button>
@@ -2010,7 +2134,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             </div>
 
             {currentDay.lessons.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-400">
+              <div className="py-8 text-center text-xs text-slate-500">
                 Nenhuma aula cadastrada para {DAY_LABELS[activeDayKey]}. Clique em "Adicionar Aula" acima, selecione do Banco de IA ou use a IA.
               </div>
             ) : (
@@ -2114,7 +2238,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDeleteLesson(lesson.id)}
-                          className="min-h-11 min-w-11 flex items-center justify-center rounded-lg hover:bg-red-100 text-slate-400 hover:text-red-600 dark:hover:bg-red-950/40 transition-colors"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded-lg hover:bg-red-100 text-slate-500 hover:text-red-600 dark:hover:bg-red-950/40 transition-colors"
                           title="Excluir aula"
                           aria-label="Excluir aula"
                         >
@@ -2136,7 +2260,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <span className="block font-bold text-slate-700 dark:text-slate-200 line-clamp-1">
                           {lesson.theme?.trim() ? lesson.theme : 'Sem tema — toque para expandir e preencher.'}
                         </span>
-                        <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                        <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs font-semibold">
                           {stripHtmlToText(lesson.objectives || '') && (
                             <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-200">Objetivos ✓</span>
                           )}
@@ -2196,7 +2320,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <div className="min-h-[40px] p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 flex flex-wrap gap-1 items-center">
                           {lesson.bnccCodes?.length > 0 ? (
                             lesson.bnccCodes.map((code) => (
-                              <span key={code} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200 font-bold text-[11px]">
+                              <span key={code} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200 font-bold text-xs">
                                 {code}
                                 <button
                                   type="button"
@@ -2208,7 +2332,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                               </span>
                             ))
                           ) : (
-                            <span className="text-[11px] text-slate-400">Nenhum código BNCC selecionado.</span>
+                            <span className="text-xs text-slate-500">Nenhum código BNCC selecionado.</span>
                           )}
                         </div>
                       </div>
@@ -2282,6 +2406,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             )}
           </div>
         </div>
+        )}
       </div>
 
       {/* BNCC Multi Selector Modal */}
@@ -2342,7 +2467,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                   setImportPreviewLesson(null);
                 }} 
                 aria-label="Fechar banco de aulas"
-                className="min-h-11 min-w-11 p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center"
+                className="min-h-11 min-w-11 p-1.5 rounded-xl text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2351,7 +2476,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
             {/* Search & Subject Filter Bar */}
             <div className="py-3 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-center gap-2">
               <div className="relative flex-1 w-full">
-                <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+                <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
                 <input
                   type="text"
                   value={importSearchTerm}
@@ -2385,7 +2510,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                     >
                       ← Voltar para a Lista
                     </button>
-                    <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900 text-purple-700 dark:text-purple-300">
+                    <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900 text-purple-700 dark:text-purple-300">
                       {importPreviewLesson.subject}
                     </span>
                   </div>
@@ -2403,9 +2528,9 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
 
                   {importPreviewLesson.bnccCodes?.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1">
-                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 mr-1">BNCC:</span>
+                      <span className="text-xs font-bold text-slate-600 dark:text-slate-400 mr-1">BNCC:</span>
                       {importPreviewLesson.bnccCodes.map((code) => (
-                        <span key={code} className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300">
+                        <span key={code} className="text-xs font-bold px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300">
                           {code}
                         </span>
                       ))}
@@ -2449,10 +2574,10 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
 
                   if (filtered.length === 0) {
                     return (
-                      <div className="py-12 text-center text-xs text-slate-400 space-y-2">
+                      <div className="py-12 text-center text-xs text-slate-500 space-y-2">
                         <BookOpen className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-700" />
                         <p>Nenhuma aula encontrada no banco.</p>
-                        <p className="text-[11px] text-slate-400">
+                        <p className="text-xs text-slate-500">
                           Dica: Você pode gerar aulas com a IA no botão "Gerar com IA" no topo da tela e salvá-las no banco a qualquer momento.
                         </p>
                       </div>
@@ -2469,11 +2594,11 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                           <span className="font-bold text-sm text-slate-900 dark:text-white">
                             {l.name}
                           </span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300">
+                          <span className="text-xs font-bold px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300">
                             {l.subject}
                           </span>
                           {l.id.includes('ai') && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900 text-purple-700 dark:text-purple-300 flex items-center gap-1">
+                            <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-900 text-purple-700 dark:text-purple-300 flex items-center gap-1">
                               <Sparkles className="w-3 h-3 text-yellow-500" /> Criado por IA
                             </span>
                           )}
@@ -2498,7 +2623,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => setImportPreviewLesson(l)}
-                          className="min-h-11 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center gap-1 text-[11px]"
+                          className="min-h-11 px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center gap-1 text-xs"
                         >
                           <Eye className="w-3.5 h-3.5" />
                           <span>Detalhes</span>
@@ -2507,7 +2632,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => handleImportSavedLesson(l)}
-                          className="min-h-11 px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold transition-all shadow-md shadow-purple-500/20 flex items-center gap-1 text-[11px]"
+                          className="min-h-11 px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold transition-all shadow-md shadow-purple-500/20 flex items-center gap-1 text-xs"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>Inserir</span>
@@ -2545,7 +2670,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                 type="button"
                 onClick={closeBlockAiModal}
                 aria-label="Fechar geração com IA"
-                className="min-h-11 min-w-11 p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center"
+                className="min-h-11 min-w-11 p-1.5 rounded-xl text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2555,7 +2680,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
               <div className="space-y-4">
                 <div className="p-3.5 rounded-2xl bg-purple-50 dark:bg-purple-950/30 border border-purple-200 dark:border-purple-900/50 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-purple-600 text-white">
+                    <span className="text-xs font-extrabold px-2 py-0.5 rounded-full bg-purple-600 text-white">
                       PRÉVIA GERADA PELA IA — CONFIRA ANTES DE APLICAR
                     </span>
                     <span className="text-xs font-semibold text-purple-600 dark:text-purple-400">{blockAiPreview.subject}</span>
@@ -2564,7 +2689,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                   {blockAiPreview.bnccCodes?.length > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {blockAiPreview.bnccCodes.map((code) => (
-                        <span key={code} className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200">
+                        <span key={code} className="text-xs font-bold px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200">
                           BNCC: {code}
                         </span>
                       ))}
@@ -2651,7 +2776,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                   rows={4}
                   className="w-full p-3 text-xs rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-purple-500"
                 />
-                <p className="text-[11px] text-slate-400 mt-1">
+                <p className="text-xs text-slate-500 mt-1">
                   A IA gerará o tema lúdico, objetivos BNCC, desenvolvimento passo a passo e materiais necessários especificamente para este horário.
                 </p>
               </div>
@@ -2681,10 +2806,20 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
       )}
 
       {/* Floating Toast Feedback Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-bold animate-in slide-in-from-bottom duration-200 border border-slate-700 dark:border-slate-300">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
-          <span>{toastMessage}</span>
+      {(toastMessage || errorToastMessage) && (
+        <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-2">
+          {toastMessage && (
+            <div className="bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-bold animate-in slide-in-from-bottom duration-200 border border-slate-700 dark:border-slate-300">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
+              <span>{toastMessage}</span>
+            </div>
+          )}
+          {errorToastMessage && (
+            <div className="bg-red-600 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 text-xs font-bold animate-in slide-in-from-bottom duration-200 border border-red-700">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{errorToastMessage}</span>
+            </div>
+          )}
         </div>
       )}
 

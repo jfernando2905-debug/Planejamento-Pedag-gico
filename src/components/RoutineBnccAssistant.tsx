@@ -138,11 +138,11 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
               <span className="text-xs font-bold text-slate-900 dark:text-white">
                 BNCC sugerida para esta atividade
               </span>
-              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-300">
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-300">
                 {ageGroupCode} • {ageGroupName.split('(')[0].trim()}
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
               Objetivos alinhados ao título, descrição e faixa etária da turma.
             </p>
           </div>
@@ -152,7 +152,7 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
           <button
             type="button"
             onClick={onOpenManualSearch}
-            className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600 flex items-center gap-1 shadow-xs transition-colors"
+            className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600 flex items-center gap-1 shadow-xs transition-colors"
             title="Abrir banco completo com os 93 objetivos da BNCC"
           >
             <Search className="w-3 h-3 text-slate-500" />
@@ -163,7 +163,7 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
             type="button"
             onClick={handleFetchAiSuggestions}
             disabled={isLoadingAi}
-            className="px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-100 flex items-center gap-1 shadow-xs transition-colors disabled:opacity-50"
+            className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-100 flex items-center gap-1 shadow-xs transition-colors disabled:opacity-50"
             title="Pedir análise semântica aprofundada com a IA"
           >
             <RefreshCw className={`w-3 h-3 ${isLoadingAi ? 'animate-spin text-sky-500' : 'text-sky-600'}`} />
@@ -173,7 +173,7 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
           <button
             type="button"
             onClick={() => setShowExplanation(!showExplanation)}
-            className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 rounded"
+            className="p-1 text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 rounded"
             title="Como funciona o Assistente BNCC"
           >
             <HelpCircle className="w-3.5 h-3.5" />
@@ -182,7 +182,7 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
       </div>
 
       {showExplanation && (
-        <div className="p-2.5 bg-sky-50/70 dark:bg-sky-950/40 border border-sky-200/80 dark:border-sky-800/60 rounded-lg text-[11px] text-sky-900 dark:text-sky-200 leading-relaxed">
+        <div className="p-2.5 bg-sky-50/70 dark:bg-sky-950/40 border border-sky-200/80 dark:border-sky-800/60 rounded-lg text-xs text-sky-900 dark:text-sky-200 leading-relaxed">
           <strong>Como funciona:</strong> O assistente analisa deterministicamente a faixa etária da turma ({ageGroupCode}) e faz a correlação pedagógica entre o texto da rotina e os 5 campos de experiências. A IA sugere, mas <em>você escolhe</em> quais objetivos adicionar.
         </div>
       )}
@@ -213,13 +213,13 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
                           {sug.item.code}
                         </span>
 
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${fieldVisual.badgeBg}`}>
+                        <span className={`text-xs font-bold px-2 py-0.5 rounded-md ${fieldVisual.badgeBg}`}>
                           {sug.item.fieldOfExperience} • {sug.item.fieldName}
                         </span>
                       </div>
 
                       {/* Confidence indicator */}
-                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${
+                      <span className={`text-xs font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${
                         sug.confidence === 'high'
                           ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
                           : sug.confidence === 'medium'
@@ -241,14 +241,14 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
                     </p>
 
                     {/* Pedagogical reason */}
-                    <div className="text-[11px] text-slate-600 dark:text-slate-400 flex items-start gap-1 bg-slate-50 dark:bg-slate-800/80 p-1.5 rounded-lg border border-slate-100 dark:border-slate-800">
+                    <div className="text-xs text-slate-600 dark:text-slate-400 flex items-start gap-1 bg-slate-50 dark:bg-slate-800/80 p-1.5 rounded-lg border border-slate-100 dark:border-slate-800">
                       <span className="font-bold text-sky-700 dark:text-sky-300 shrink-0">Motivo:</span>
                       <span className="italic">{sug.reason}</span>
                     </div>
 
                     {/* Week frequency hint if used */}
                     {timesUsedInWeek > 0 && (
-                      <div className="text-[10px] text-indigo-600 dark:text-indigo-400 font-medium">
+                      <div className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">
                         ℹ️ Já utilizado {timesUsedInWeek} {timesUsedInWeek === 1 ? 'vez' : 'vezes'} nesta semana.
                       </div>
                     )}
@@ -300,7 +300,7 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
             <button
               type="button"
               onClick={() => onUpdateBnccCodes([])}
-              className="text-[10px] text-red-500 hover:text-red-700 font-semibold"
+              className="text-xs text-red-500 hover:text-red-700 font-semibold"
             >
               Remover todos
             </button>
@@ -308,7 +308,7 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
         </div>
 
         {currentCodes.length === 0 ? (
-          <div className="text-[11px] text-slate-400 italic">
+          <div className="text-xs text-slate-500 italic">
             Nenhum código da BNCC adicionado a esta atividade de rotina ainda.
           </div>
         ) : (
@@ -322,21 +322,21 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
                 >
                   <div className="space-y-0.5 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-bold text-[11px] px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900 text-sky-800 dark:text-sky-200">
+                      <span className="font-bold text-xs px-1.5 py-0.5 rounded bg-sky-100 dark:bg-sky-900 text-sky-800 dark:text-sky-200">
                         {item.code}
                       </span>
-                      <span className="text-[10px] text-slate-500 font-medium">
+                      <span className="text-xs text-slate-500 font-medium">
                         {item.fieldName}
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-snug">
+                    <p className="text-xs text-slate-700 dark:text-slate-300 leading-snug">
                       {item.description}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => handleRemoveCode(item.code)}
-                    className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors shrink-0"
+                    className="p-1 rounded text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors shrink-0"
                     title="Remover este objetivo da rotina"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -348,7 +348,7 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
             {/* Active Learning Rights Badges */}
             {activeRights.length > 0 && (
               <div className="pt-1.5 flex items-center gap-1.5 flex-wrap">
-                <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
                   Direitos de Aprendizagem mobilizados:
                 </span>
                 {activeRights.map((r) => {
@@ -356,7 +356,7 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
                   return (
                     <span
                       key={r}
-                      className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
+                      className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
                       title={rightMeta?.description || r}
                     >
                       {r}

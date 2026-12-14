@@ -14,12 +14,15 @@ import {
   Sun, 
   ShieldCheck,
   Files,
+  Package,
   User as UserIcon, 
   LogOut, 
   Download,
   BookOpenCheck,
   Menu,
-  X
+  X,
+  PanelLeftClose,
+  PanelLeftOpen
 } from 'lucide-react';
 import { UserProfile, SchoolSettings } from '../types';
 
@@ -38,6 +41,9 @@ interface SidebarProps {
   installPrompt: any;
   onInstallPwa: () => void;
   onNewPlanning?: () => void;
+  /** Desktop: sidebar recolhida (só ícones, 64px). No mobile o drawer é sempre expandido. */
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -55,35 +61,40 @@ export const Sidebar: React.FC<SidebarProps> = ({
   installPrompt,
   onInstallPwa,
   onNewPlanning,
+  collapsed = false,
+  onToggleCollapsed,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  // Hierarquia de cor única: ícones inativos são neutros; só o item ativo
+  // usa a cor de destaque (fundo azul + ícone branco). Sem arco-íris.
   const navGroups = [
     {
       title: 'PRINCIPAL',
       items: [
-        { id: 'dashboard', label: 'Início', icon: BookOpen, color: 'text-blue-600 dark:text-blue-400' },
-        { id: 'novo-planejamento', label: 'Novo Planejamento', icon: PlusCircle, color: 'text-emerald-600 dark:text-emerald-400' },
-        { id: 'planejamentos', label: 'Meus Planejamentos', icon: ListOrdered, color: 'text-indigo-600 dark:text-indigo-400' },
+        { id: 'dashboard', label: 'Início', icon: BookOpen },
+        { id: 'novo-planejamento', label: 'Novo Planejamento', icon: PlusCircle },
+        { id: 'planejamentos', label: 'Meus Planejamentos', icon: ListOrdered },
       ]
     },
     {
       title: 'BANCOS PEDAGÓGICOS',
       items: [
-        { id: 'banco-aulas', label: 'Planos de Aula', icon: Library, color: 'text-purple-600 dark:text-purple-400' },
-        { id: 'banco-historias', label: 'Histórias Infantil', icon: BookMarked, color: 'text-amber-600 dark:text-amber-400' },
-        { id: 'banco-biblico', label: 'Aulas Bíblicas', icon: BookOpenCheck, color: 'text-indigo-600 dark:text-indigo-400' },
-        { id: 'banco-musicas', label: 'Músicas e Cantigas', icon: Music, color: 'text-pink-600 dark:text-pink-400' },
-        { id: 'banco-brincadeiras', label: 'Brincadeiras e Jogos', icon: Gamepad2, color: 'text-cyan-600 dark:text-cyan-400' },
-        { id: 'banco-bncc', label: 'Consulta BNCC', icon: FileText, color: 'text-sky-600 dark:text-sky-400' },
-        { id: 'banco-apostilas', label: 'Banco de Apostilas', icon: Files, color: 'text-teal-600 dark:text-teal-400' },
+        { id: 'banco-aulas', label: 'Planos de Aula', icon: Library },
+        { id: 'banco-historias', label: 'Histórias Infantil', icon: BookMarked },
+        { id: 'banco-biblico', label: 'Aulas Bíblicas', icon: BookOpenCheck },
+        { id: 'banco-materiais', label: 'Banco de Materiais', icon: Package },
+        { id: 'banco-musicas', label: 'Músicas e Cantigas', icon: Music },
+        { id: 'banco-brincadeiras', label: 'Brincadeiras e Jogos', icon: Gamepad2 },
+        { id: 'banco-bncc', label: 'Consulta BNCC', icon: FileText },
+        { id: 'banco-apostilas', label: 'Banco de Apostilas', icon: Files },
       ]
     },
     // Gestão de Acessos: só o administrador vê (cadastro fechado).
     ...(isAdmin ? [{
       title: 'ADMINISTRAÇÃO',
       items: [
-        { id: 'gestao-acessos', label: 'Gestão de Acessos', icon: ShieldCheck, color: 'text-purple-600 dark:text-purple-400' },
+        { id: 'gestao-acessos', label: 'Gestão de Acessos', icon: ShieldCheck },
       ]
     }] : [])
   ];
@@ -97,11 +108,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setMobileOpen(false);
   };
 
-  const SidebarContent = (
+  const renderSidebarContent = (isCollapsed: boolean) => (
     <div className="h-full flex flex-col justify-between bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 transition-colors">
       
       {/* Top Brand Logo */}
-      <div className="p-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
+      <div className={`border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between ${isCollapsed ? 'flex-col gap-2 p-2' : 'p-4'}`}>
         <div 
           onClick={() => handleSelectTab('dashboard')}
           className="flex items-center gap-3 cursor-pointer group"
@@ -112,37 +123,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
             alt="Planejamento Pedagógico"
             className="w-10 h-10 rounded-2xl object-cover shadow-lg shadow-blue-500/25 group-hover:scale-105 transition-transform"
           />
-          <div>
-            <div className="font-black text-sm sm:text-base bg-gradient-to-r from-blue-700 via-indigo-700 to-slate-900 dark:from-blue-400 dark:to-indigo-300 bg-clip-text text-transparent leading-tight">
-              CCC Planejamento
+          {!isCollapsed && (
+            <div>
+              <div className="font-black text-sm sm:text-base bg-gradient-to-r from-blue-700 via-indigo-700 to-slate-900 dark:from-blue-400 dark:to-indigo-300 bg-clip-text text-transparent leading-tight">
+                CCC Planejamento
+              </div>
+              <div className="text-xs text-slate-500 dark:text-slate-400 font-semibold tracking-tight">
+                Educação Infantil CCC
+              </div>
             </div>
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold tracking-tight">
-              Educação Infantil CCC
-            </div>
-          </div>
+          )}
         </div>
+
+        {/* Desktop: recolher/expandir a sidebar (só ícones, 64px) */}
+        {onToggleCollapsed && (
+          <button
+            onClick={onToggleCollapsed}
+            aria-label={isCollapsed ? 'Expandir menu' : 'Recolher menu'}
+            title={isCollapsed ? 'Expandir menu' : 'Recolher menu'}
+            className="hidden lg:flex min-h-11 min-w-11 p-1.5 rounded-xl text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 items-center justify-center"
+          >
+            {isCollapsed ? <PanelLeftOpen className="w-5 h-5" /> : <PanelLeftClose className="w-5 h-5" />}
+          </button>
+        )}
 
         {/* Mobile close button */}
         <button
           onClick={() => setMobileOpen(false)}
           aria-label="Fechar menu"
-          className="lg:hidden min-h-11 min-w-11 p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center"
+          className="lg:hidden min-h-11 min-w-11 p-1.5 rounded-xl text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center"
         >
           <X className="w-5 h-5" />
         </button>
       </div>
 
       {/* Main Navigation links */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-6">
-        {/* O botão "Gerar com IA" vive só no topo (Navbar / barra mobile) e no
+      <div className={`flex-1 overflow-y-auto space-y-6 ${isCollapsed ? 'p-2' : 'p-3'}`}>
+        {/* O botão "Gerar com IA" vive só no topo (barra mobile) e no
             Dashboard — a entrada duplicada da Sidebar foi removida (item 4). */}
 
         {/* Navigation Groups */}
         {navGroups.map((group, idx) => (
           <div key={idx} className="space-y-1.5">
-            <h3 className="px-3 text-[10px] font-extrabold tracking-wider text-slate-400 dark:text-slate-500 uppercase">
-              {group.title}
-            </h3>
+            {!isCollapsed && (
+              <h3 className="px-3 text-xs font-extrabold tracking-wider text-slate-500 dark:text-slate-500 uppercase">
+                {group.title}
+              </h3>
+            )}
             <div className="space-y-1">
               {group.items.map((item) => {
                 const Icon = item.icon;
@@ -152,17 +179,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     key={item.id}
                     id={`sidebar-tab-${item.id}`}
                     onClick={() => handleSelectTab(item.id)}
-                    className={`w-full min-h-11 flex items-center justify-between px-3 py-2.5 rounded-xl font-medium text-xs sm:text-sm transition-all ${
+                    title={isCollapsed ? item.label : undefined}
+                    aria-label={item.label}
+                    className={`w-full min-h-11 flex items-center rounded-xl font-medium text-xs sm:text-sm transition-all ${
+                      isCollapsed ? 'justify-center px-0 py-2.5' : 'justify-between px-3 py-2.5'
+                    } ${
                       isActive
                         ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-500/20'
                         : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5">
-                      <Icon className={`w-4 h-4 ${isActive ? 'text-white' : item.color}`} />
-                      <span>{item.label}</span>
+                    <div className={`flex items-center ${isCollapsed ? '' : 'gap-2.5'}`}>
+                      <Icon className={`w-4 h-4 ${isActive ? 'text-white' : 'text-slate-500 dark:text-slate-400'}`} />
+                      {!isCollapsed && <span>{item.label}</span>}
                     </div>
-                    {isActive && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
+                    {isActive && !isCollapsed && <div className="w-1.5 h-1.5 rounded-full bg-white" />}
                   </button>
                 );
               })}
@@ -172,34 +203,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Bottom Footer Actions & User */}
-      <div className="p-3 border-t border-slate-100 dark:border-slate-800/80 space-y-2">
+      <div className={`border-t border-slate-100 dark:border-slate-800/80 space-y-2 ${isCollapsed ? 'p-2 flex flex-col items-center' : 'p-3'}`}>
         
         {/* PWA Install */}
         <button
           id="sidebar-pwa-install-btn"
           onClick={onInstallPwa}
-          className="w-full min-h-11 flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold transition-all shadow-sm"
+          title={isCollapsed ? 'Instalar App (Android / iOS)' : undefined}
+          aria-label="Instalar App (Android / iOS)"
+          className={`min-h-11 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold transition-all shadow-sm ${isCollapsed ? 'w-11 px-0' : 'w-full px-3 py-2'}`}
         >
           <Download className="w-4 h-4 text-emerald-200" />
-          <span>Instalar App (Android / iOS)</span>
+          {!isCollapsed && <span>Instalar App (Android / iOS)</span>}
         </button>
 
         {/* Dark Mode & Settings Row */}
-        <div className="flex items-center gap-1.5">
+        <div className={`flex items-center gap-1.5 ${isCollapsed ? 'flex-col' : ''}`}>
           <button
             id="sidebar-dark-mode-toggle"
             onClick={() => setDarkMode(!darkMode)}
-            className="flex-1 min-h-11 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-medium transition-colors"
+            title={isCollapsed ? (darkMode ? 'Modo Claro' : 'Modo Escuro') : undefined}
+            aria-label={darkMode ? 'Modo Claro' : 'Modo Escuro'}
+            className={`min-h-11 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-medium transition-colors ${isCollapsed ? 'w-11 px-0' : 'flex-1 px-3'}`}
           >
             {darkMode ? (
               <>
                 <Sun className="w-4 h-4 text-amber-400" />
-                <span>Modo Claro</span>
+                {!isCollapsed && <span>Modo Claro</span>}
               </>
             ) : (
               <>
                 <Moon className="w-4 h-4 text-slate-600" />
-                <span>Modo Escuro</span>
+                {!isCollapsed && <span>Modo Escuro</span>}
               </>
             )}
           </button>
@@ -216,10 +251,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* User Card */}
-        <div className="pt-2 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between px-1">
+        <div className={`pt-2 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between px-1 ${isCollapsed ? 'flex-col gap-2 px-0' : ''}`}>
           {user ? (
-            <div className="flex items-center justify-between w-full">
-              <div className="flex items-center gap-2 min-w-0">
+            <div className={`flex items-center justify-between w-full ${isCollapsed ? 'flex-col gap-2' : ''}`}>
+              <div className={`flex items-center gap-2 min-w-0 ${isCollapsed ? 'justify-center' : ''}`}>
                 {user.photoURL ? (
                   <img 
                     src={user.photoURL} 
@@ -231,19 +266,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     {(user.displayName || user.email || 'P')[0].toUpperCase()}
                   </div>
                 )}
-                <div className="truncate">
-                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
-                    {user.displayName || 'Professor(a)'}
+                {!isCollapsed && (
+                  <div className="truncate">
+                    <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                      {user.displayName || 'Professor(a)'}
+                    </div>
+                    <div className="text-xs text-slate-500 truncate">
+                      {user.email}
+                    </div>
                   </div>
-                  <div className="text-[10px] text-slate-400 truncate">
-                    {user.email}
-                  </div>
-                </div>
+                )}
               </div>
               <button
                 id="sidebar-logout-btn"
                 onClick={onLogout}
-                className="min-h-11 min-w-11 p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors flex items-center justify-center"
+                className="min-h-11 min-w-11 p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors flex items-center justify-center"
                 title="Sair da conta"
                 aria-label="Sair da conta"
               >
@@ -254,10 +291,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <button
               id="sidebar-login-btn"
               onClick={onOpenAuth}
-              className="w-full min-h-11 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors"
+              title={isCollapsed ? 'Entrar / Cadastrar' : undefined}
+              aria-label="Entrar / Cadastrar"
+              className={`min-h-11 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors ${isCollapsed ? 'w-11 px-0' : 'w-full px-3'}`}
             >
               <UserIcon className="w-4 h-4" />
-              <span>Entrar / Cadastrar</span>
+              {!isCollapsed && <span>Entrar / Cadastrar</span>}
             </button>
           )}
         </div>
@@ -291,7 +330,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         {/* Única entrada de IA da Sidebar: o botão do topo mobile ("Gerar com IA").
-            No desktop, o mesmo modal abre pelo topo (Navbar) e pelo Dashboard. */}
+            No desktop, o mesmo modal abre pelo Dashboard. */}
         <button
           id="sidebar-ai-assistant-btn"
           onClick={onOpenAiAssistant}
@@ -311,14 +350,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={() => setMobileOpen(false)}
           />
           <div className="relative w-72 max-w-[85vw] h-full z-10">
-            {SidebarContent}
+            {renderSidebarContent(false)}
           </div>
         </div>
       )}
 
       {/* Desktop Permanent Left Sidebar */}
-      <aside className="hidden lg:block fixed inset-y-0 left-0 w-64 z-30">
-        {SidebarContent}
+      <aside className={`hidden lg:block fixed inset-y-0 left-0 z-30 transition-[width] duration-200 ${collapsed ? 'w-16' : 'w-64'}`}>
+        {renderSidebarContent(collapsed)}
       </aside>
     </>
   );

@@ -56,7 +56,7 @@ export const StorySelectorModal: React.FC<StorySelectorModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+            className="p-1.5 rounded-xl text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -65,7 +65,7 @@ export const StorySelectorModal: React.FC<StorySelectorModalProps> = ({
         {/* Search Input */}
         <div className="p-4 border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
             <input
               type="text"
               value={searchTerm}
@@ -110,19 +110,19 @@ export const StorySelectorModal: React.FC<StorySelectorModalProps> = ({
                         {story.title}
                       </h3>
                       {story.ageRange && (
-                        <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-xs font-bold">
                           {story.ageRange}
                         </span>
                       )}
                     </div>
 
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1">
-                      <User className="w-3 h-3 text-slate-400" />
+                    <p className="text-xs text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1">
+                      <User className="w-3 h-3 text-slate-500" />
                       <span>{story.author || 'Autor desconhecido'}</span>
                     </p>
 
                     {story.description && (
-                      <p className="text-[11px] text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
+                      <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 leading-relaxed">
                         {story.description}
                       </p>
                     )}

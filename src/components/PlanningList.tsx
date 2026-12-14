@@ -18,6 +18,7 @@ import { generatePlanningPDF } from '../lib/pdfExport';
 import { loadUiValue, saveUiValue } from '../lib/uiState';
 import { generatePlanningDOCX } from '../lib/docxExport';
 import { PlanningPreviewModal } from './PlanningPreviewModal';
+import { normalizeText } from '../lib/storyUtils';
 import { ExportButtons } from './ExportButtons';
 import { formatIsoToBrDate } from '../lib/dateUtils';
 import { ShareModal } from './ShareModal';
@@ -107,13 +108,14 @@ export const PlanningList: React.FC<PlanningListProps> = ({
   }, [safePlannings]);
 
   const filteredPlannings = useMemo(() => {
+    const term = normalizeText(searchTerm);
     return safePlannings.filter((p) => {
       if (!p) return false;
-      const matchSearch = 
-        (p.className || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (p.week || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (p.generalTheme || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (p.teacher || '').toLowerCase().includes(searchTerm.toLowerCase());
+      const matchSearch =
+        normalizeText(p.className || '').includes(term) ||
+        normalizeText(p.week || '').includes(term) ||
+        normalizeText(p.generalTheme || '').includes(term) ||
+        normalizeText(p.teacher || '').includes(term);
 
       const matchYear = yearFilter === 'ALL' || p.year === yearFilter;
       const matchClass = classFilter === 'ALL' || p.className === classFilter;
@@ -151,7 +153,7 @@ export const PlanningList: React.FC<PlanningListProps> = ({
         {/* Filters bar */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
             <input 
               id="list-search-input"
               type="text"
@@ -194,12 +196,12 @@ export const PlanningList: React.FC<PlanningListProps> = ({
 
       {/* Grid List */}
       {loading ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 space-y-3 animate-pulse">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-500 space-y-3 animate-pulse">
           <Calendar className="w-10 h-10 mx-auto opacity-40 text-blue-500" />
           <p className="text-sm">Carregando planejamentos…</p>
         </div>
       ) : filteredPlannings.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 space-y-3">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-500 space-y-3">
           <Calendar className="w-10 h-10 mx-auto opacity-40 text-blue-500" />
           <p className="text-sm">Nenhum planejamento encontrado.</p>
           <button
@@ -210,7 +212,7 @@ export const PlanningList: React.FC<PlanningListProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
           {filteredPlannings.map((p) => {
             // Recebido de outra professora: somente leitura (ver e duplicar
             // para os próprios planejamentos), sem editar nem excluir.
@@ -226,16 +228,16 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
                     {p.className}
                   </span>
-                  <span className="text-xs text-slate-400 font-medium">{p.year}</span>
+                  <span className="text-xs text-slate-500 font-medium">{p.year}</span>
                 </div>
 
                 {isSharedWithMe && (
-                  <span className="inline-block mb-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
+                  <span className="inline-block mb-2 text-xs font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
                     Compartilhado por {p.sharedByName || 'outra professora'}
                   </span>
                 )}
                 {!isSharedWithMe && sharedCount > 0 && (
-                  <span className="inline-block mb-2 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
+                  <span className="inline-block mb-2 text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
                     Compartilhado com {sharedCount === 1 ? '1 professora' : `${sharedCount} professoras`}
                   </span>
                 )}
@@ -248,7 +250,7 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                   {p.generalTheme || 'Sem tema definido'}
                 </p>
 
-                <div className="text-[11px] text-slate-500 dark:text-slate-500 space-y-0.5">
+                <div className="text-xs text-slate-500 dark:text-slate-500 space-y-0.5">
                   <div>Profe: <span className="font-semibold">{p.teacher || settings?.teacherName || 'Professor(a)'}</span> • Turno: <span className="font-semibold">{p.period || settings?.defaultPeriod || 'Vespertino'}</span></div>
                   {p.startDate && <div>Período: {formatIsoToBrDate(p.startDate)} a {formatIsoToBrDate(p.endDate)}</div>}
                 </div>
@@ -309,7 +311,7 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                       <button
                         id={`list-share-btn-${p.id}`}
                         onClick={() => setSharingPlanning(p)}
-                        className="min-h-11 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 text-slate-700 font-bold text-[11px] flex items-center gap-1 transition-colors"
+                        className="min-h-11 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 text-slate-700 font-bold text-xs flex items-center gap-1 transition-colors"
                         title="Compartilhar com outra professora"
                       >
                         <Share2 className="w-3.5 h-3.5" />
@@ -322,7 +324,7 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                         <button
                           id={`list-duplicate-btn-${p.id}`}
                           onClick={() => onDuplicatePlanning(p)}
-                          className="min-h-11 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 text-slate-700 font-bold text-[11px] flex items-center gap-1 transition-colors"
+                          className="min-h-11 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 text-slate-700 font-bold text-xs flex items-center gap-1 transition-colors"
                           title="Duplicar Planejamento"
                         >
                           <Copy className="w-3.5 h-3.5" />
@@ -335,7 +337,7 @@ export const PlanningList: React.FC<PlanningListProps> = ({
                             e.stopPropagation();
                             setPlanningToDelete(p);
                           }}
-                          className="min-h-11 min-w-11 p-1.5 rounded-lg bg-slate-100 hover:bg-red-100 text-slate-400 hover:text-red-600 dark:bg-slate-800 dark:hover:bg-red-950/40 dark:hover:text-red-400 transition-colors flex items-center justify-center"
+                          className="min-h-11 min-w-11 p-1.5 rounded-lg bg-slate-100 hover:bg-red-100 text-slate-500 hover:text-red-600 dark:bg-slate-800 dark:hover:bg-red-950/40 dark:hover:text-red-400 transition-colors flex items-center justify-center"
                           title="Excluir Planejamento"
                           aria-label={`Excluir planejamento ${p.className} ${p.week}`}
                         >

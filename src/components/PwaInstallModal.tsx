@@ -46,7 +46,7 @@ export const PwaInstallModal: React.FC<PwaInstallModalProps> = ({
 
           <button
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="p-1.5 rounded-xl text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -103,7 +103,7 @@ export const PwaInstallModal: React.FC<PwaInstallModalProps> = ({
               <Download className="w-4.5 h-4.5" />
               <span>Instalar Aplicativo Agora</span>
             </button>
-            <p className="text-[11px] text-center text-slate-400">
+            <p className="text-xs text-center text-slate-500">
               Clique para instalar o WebApp nativo no seu dispositivo.
             </p>
           </div>

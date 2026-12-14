@@ -18,6 +18,7 @@ import { auth } from '../lib/firebase';
 import { RichTextEditor } from './RichTextEditor';
 import { BnccSelectorModal } from './BnccSelectorModal';
 import { FormattedContent } from './FormattedContent';
+import { normalizeText } from '../lib/storyUtils';
 import { ConfirmModal } from './ConfirmModal';
 import { PrimaryButton } from './PrimaryButton';
 
@@ -27,7 +28,11 @@ interface LessonBankProps {
   onDeleteLesson: (id: string) => void;
   onToggleFavorite: (id: string) => void;
   loading?: boolean;
+  /** Oculta os itens de exemplo do banco (controlado no App). */
+  hideSamples?: boolean;
+  onToggleHideSamples?: () => void;
 }
+
 
 export const LessonBank: React.FC<LessonBankProps> = ({
   lessons = [],
@@ -35,6 +40,8 @@ export const LessonBank: React.FC<LessonBankProps> = ({
   onDeleteLesson,
   onToggleFavorite,
   loading = false,
+  hideSamples = false,
+  onToggleHideSamples,
 }) => {
   const [searchTerm, setSearchTerm] = useState(() => loadUiValue('pp:lesson-bank:search', ''));
   useEffect(() => { saveUiValue('pp:lesson-bank:search', searchTerm); }, [searchTerm]);
@@ -57,12 +64,13 @@ export const LessonBank: React.FC<LessonBankProps> = ({
   const safeLessons = Array.isArray(lessons) ? lessons : [];
 
   const filteredLessons = useMemo(() => {
+    const term = normalizeText(searchTerm);
     return safeLessons.filter((l) => {
       if (!l) return false;
       return (
-        (l.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (l.subject || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (l.theme || '').toLowerCase().includes(searchTerm.toLowerCase())
+        normalizeText(l.name || '').includes(term) ||
+        normalizeText(l.subject || '').includes(term) ||
+        normalizeText(l.theme || '').includes(term)
       );
     });
   }, [safeLessons, searchTerm]);
@@ -146,29 +154,42 @@ export const LessonBank: React.FC<LessonBankProps> = ({
       </div>
 
       {/* Search Bar */}
-      <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-        <input 
-          id="lesson-search-input"
-          type="text"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Pesquisar por nome da aula, disciplina ou tema..."
-          className="w-full pl-9 pr-4 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-purple-500"
-        />
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+          <input
+            id="lesson-search-input"
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Pesquisar por nome da aula, disciplina ou tema..."
+            className="w-full pl-9 pr-4 py-2.5 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-purple-500"
+          />
+        </div>
+        {onToggleHideSamples && (
+          <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={hideSamples}
+              onChange={onToggleHideSamples}
+              className="h-4 w-4 accent-blue-600"
+            />
+            Ocultar exemplos
+          </label>
+        )}
       </div>
 
       {/* Grid */}
       {loading ? (
-<div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm animate-pulse">
+<div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-500 text-sm animate-pulse">
           Carregando…
         </div>
       ) : filteredLessons.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-500 text-sm">
           Nenhuma aula encontrada no banco.
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
           {filteredLessons.map((l) => (
             <div
               key={l.id}
@@ -176,11 +197,11 @@ export const LessonBank: React.FC<LessonBankProps> = ({
             >
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300">
+                  <span className="text-xs font-bold px-2 py-0.5 rounded bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300">
                     {l.subject}
                   </span>
                   <h3 className="text-base font-bold text-slate-900 dark:text-white mt-1">
-                    {l.name}{l.isSample && <span className="ml-2 align-middle text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}
+                    {l.name}{l.isSample && <span className="ml-2 align-middle text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}
                   </h3>
                   <p className="text-xs text-slate-500 font-medium">{l.theme}</p>
                 </div>
@@ -198,7 +219,7 @@ export const LessonBank: React.FC<LessonBankProps> = ({
               {l.bnccCodes?.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {l.bnccCodes.map((code) => (
-                    <span key={code} className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300">
+                    <span key={code} className="text-xs font-bold px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-950 text-sky-800 dark:text-sky-300">
                       {code}
                     </span>
                   ))}
@@ -213,7 +234,7 @@ export const LessonBank: React.FC<LessonBankProps> = ({
               )}
 
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-                <span className="text-slate-400">
+                <span className="text-slate-500">
                   {l.materials?.length ? `${l.materials.length} materiais` : ''}
                 </span>
 
@@ -228,7 +249,7 @@ export const LessonBank: React.FC<LessonBankProps> = ({
                   </button>
                   <button
                     onClick={() => setItemToDelete(l)}
-                    className="min-h-11 min-w-11 p-1.5 rounded-lg text-slate-400 hover:text-red-600 transition-colors flex items-center justify-center"
+                    className="min-h-11 min-w-11 p-1.5 rounded-lg text-slate-500 hover:text-red-600 transition-colors flex items-center justify-center"
                     title="Excluir"
                     aria-label="Excluir aula"
                   >
@@ -249,7 +270,7 @@ export const LessonBank: React.FC<LessonBankProps> = ({
               <h2 className="font-bold text-base text-slate-900 dark:text-white">
                 {editingLesson ? 'Editar Aula do Banco' : 'Cadastrar Nova Aula'}
               </h2>
-              <button onClick={() => setIsModalOpen(false)} aria-label="Fechar" className="min-h-11 min-w-11 text-slate-400 hover:text-slate-600 flex items-center justify-center">
+              <button onClick={() => setIsModalOpen(false)} aria-label="Fechar" className="min-h-11 min-w-11 text-slate-500 hover:text-slate-600 flex items-center justify-center">
                 <X className="w-5 h-5" />
               </button>
             </div>

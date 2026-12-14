@@ -6,19 +6,23 @@ import {
   Music, 
   Gamepad2, 
   FileText, 
+  Files,
+  Package,
   ListOrdered, 
   Settings, 
   Sparkles, 
   BookOpenCheck, 
   Calendar, 
   ArrowRight,
-  Bookmark,
   ChevronRight,
-  TrendingUp,
-  FileCheck,
-  Award
+  AlertTriangle,
+  RefreshCw,
+  ShieldCheck,
+  CalendarDays,
+  CheckCircle2
 } from 'lucide-react';
 import { WeeklyPlanning, SavedLesson, Story, Song, Game, BibleLesson, SchoolSettings } from '../types';
+import { getLocalTodayIso, formatIsoToBrDate, getWeekDates } from '../lib/dateUtils';
 
 interface DashboardProps {
   setActiveTab: (tab: string) => void;
@@ -33,7 +37,22 @@ interface DashboardProps {
   onOpenSettings: () => void;
   onSelectPlanning: (planning: WeeklyPlanning) => void;
   onNewPlanning?: () => void;
+  /** Item 11: pendências vindas do App (sem novas queries). */
+  pendingSyncCount?: number;
+  hasRecoveryDraft?: boolean;
+  pendingAccessCount?: number;
+  isAdmin?: boolean;
+  onSyncNow?: () => void;
+  onShowNotices?: () => void;
 }
+
+const DAY_KEYS = [
+  { key: 'segunda', short: 'Seg' },
+  { key: 'terca', short: 'Ter' },
+  { key: 'quarta', short: 'Qua' },
+  { key: 'quinta', short: 'Qui' },
+  { key: 'sexta', short: 'Sex' },
+] as const;
 
 export const Dashboard: React.FC<DashboardProps> = ({
   setActiveTab,
@@ -48,6 +67,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onOpenSettings,
   onSelectPlanning,
   onNewPlanning,
+  pendingSyncCount = 0,
+  hasRecoveryDraft = false,
+  pendingAccessCount = 0,
+  isAdmin = false,
+  onSyncNow,
+  onShowNotices,
 }) => {
 
   const recentPlannings = plannings.slice(0, 3);
@@ -60,195 +85,296 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   };
 
-  const modules = [
-    {
-      id: 'novo-planejamento',
-      title: 'Novo Planejamento',
-      description: 'Criar planejamento semanal por turma e dias da semana com BNCC',
-      icon: PlusCircle,
-      color: 'from-emerald-500 to-teal-600',
-      textColor: 'text-emerald-700 dark:text-emerald-300',
-      badge: 'Principal',
-      action: handleCreateNew
-    },
-    {
-      id: 'planejamentos',
-      title: 'Planejamentos',
-      description: 'Visualizar, editar, duplicar e exportar planejamentos salvos em PDF/DOCX',
-      icon: ListOrdered,
-      color: 'from-blue-500 to-indigo-600',
-      textColor: 'text-blue-700 dark:text-blue-300',
-      count: plannings.length,
-      action: () => setActiveTab('planejamentos')
-    },
-    {
-      id: 'banco-aulas',
-      title: 'Banco de Aulas',
-      description: 'Biblioteca de planos de aula completos e reutilizáveis',
-      icon: Library,
-      color: 'from-purple-500 to-violet-600',
-      textColor: 'text-purple-700 dark:text-purple-300',
-      count: lessons.length,
-      action: () => setActiveTab('banco-aulas')
-    },
-    {
-      id: 'banco-historias',
-      title: 'Banco de Histórias',
-      description: 'Acervo de livros infantis, autores, sinopses e objetivos',
-      icon: BookMarked,
-      color: 'from-amber-500 to-orange-600',
-      textColor: 'text-amber-700 dark:text-amber-300',
-      count: stories.length,
-      action: () => setActiveTab('banco-historias')
-    },
-    {
-      id: 'banco-musicas',
-      title: 'Banco de Músicas',
-      description: 'Cantigas, ritmos, links do YouTube e atividades musicais',
-      icon: Music,
-      color: 'from-pink-500 to-rose-600',
-      textColor: 'text-pink-700 dark:text-pink-300',
-      count: songs.length,
-      action: () => setActiveTab('banco-musicas')
-    },
-    {
-      id: 'banco-brincadeiras',
-      title: 'Banco de Brincadeiras',
-      description: 'Circuitos motores, jogos lúdicos e dinâmicas de grupo',
-      icon: Gamepad2,
-      color: 'from-indigo-500 to-blue-600',
-      textColor: 'text-indigo-700 dark:text-indigo-300',
-      count: games.length,
-      action: () => setActiveTab('banco-brincadeiras')
-    },
-    {
-      id: 'banco-biblico',
-      title: 'Aulas Bíblicas',
-      description: 'Acervo de lições bíblicas, princípios morais, versículos e devocionais infantis',
-      icon: BookOpenCheck,
-      color: 'from-indigo-500 to-purple-600',
-      textColor: 'text-indigo-700 dark:text-indigo-300',
-      count: bibleLessons.length,
-      action: () => setActiveTab('banco-biblico')
-    },
-    {
-      id: 'banco-bncc',
-      title: 'Banco BNCC',
-      description: 'Consulta rápida a todos os códigos e objetivos da BNCC Educação Infantil',
-      icon: FileText,
-      color: 'from-sky-500 to-cyan-600',
-      textColor: 'text-sky-700 dark:text-sky-300',
-      badge: 'Oficial',
-      action: () => setActiveTab('banco-bncc')
-    },
-    {
-      id: 'configuracoes',
-      title: 'Configurações',
-      description: 'Dados da escola, professor, logo e cabeçalho para exportação',
-      icon: Settings,
-      color: 'from-slate-600 to-slate-800',
-      textColor: 'text-slate-700 dark:text-slate-300',
-      action: onOpenSettings
-    }
+  const openPlanning = (p: WeeklyPlanning) => {
+    onSelectPlanning(p);
+    setActiveTab('novo-planejamento');
+  };
+
+  // Item 11: planejamento da semana atual em destaque — o que cobre hoje
+  // (startDate <= hoje <= endDate); sem ele, mostra o estado vazio com
+  // atalho para criar e o planejamento mais recente.
+  const todayIso = getLocalTodayIso();
+  const currentWeekPlanning = plannings.find(
+    (p) => p.startDate && p.endDate && p.startDate <= todayIso && todayIso <= p.endDate
+  );
+  const mostRecentPlanning = plannings[0] ?? null;
+  const weekDates = getWeekDates();
+
+  // Item 11: pendências — rascunhos não salvos/sincronizados e, para o
+  // admin, pedidos de acesso aguardando. Só aparece quando há algo.
+  const pendencies: Array<{
+    id: string;
+    icon: React.ComponentType<{ className?: string }>;
+    title: string;
+    body: string;
+    actionLabel: string;
+    onAction?: () => void;
+  }> = [
+    ...(pendingSyncCount > 0 ? [{
+      id: 'pending-sync',
+      icon: RefreshCw,
+      title: pendingSyncCount === 1
+        ? '1 planejamento com alterações não sincronizadas'
+        : `${pendingSyncCount} planejamentos com alterações não sincronizadas`,
+      body: 'As alterações estão salvas neste dispositivo e ainda não chegaram à nuvem.',
+      actionLabel: 'Sincronizar agora',
+      onAction: onSyncNow,
+    }] : []),
+    ...(hasRecoveryDraft ? [{
+      id: 'recovery-draft',
+      icon: AlertTriangle,
+      title: 'Há um rascunho local mais recente que a nuvem',
+      body: 'Um rascunho preservado neste dispositivo aguarda sua decisão.',
+      actionLabel: 'Ver aviso',
+      onAction: onShowNotices,
+    }] : []),
+    ...(isAdmin && pendingAccessCount > 0 ? [{
+      id: 'pending-access',
+      icon: ShieldCheck,
+      title: pendingAccessCount === 1
+        ? '1 pedido de acesso aguardando aprovação'
+        : `${pendingAccessCount} pedidos de acesso aguardando aprovação`,
+      body: 'Professoras aguardando liberação para entrar no sistema.',
+      actionLabel: 'Revisar acessos',
+      onAction: () => setActiveTab('gestao-acessos'),
+    }] : []),
   ];
 
+  // Item 11: atalhos compactos no lugar dos 9 cards que repetiam o menu.
+  const shortcuts: Array<{
+    id: string;
+    title: string;
+    icon: React.ComponentType<{ className?: string }>;
+    count?: number;
+    badge?: string;
+    action: () => void;
+  }> = [
+    { id: 'novo-planejamento', title: 'Novo Planejamento', icon: PlusCircle, badge: 'Principal', action: handleCreateNew },
+    { id: 'planejamentos', title: 'Meus Planejamentos', icon: ListOrdered, count: plannings.length, action: () => setActiveTab('planejamentos') },
+    { id: 'banco-aulas', title: 'Planos de Aula', icon: Library, count: lessons.length, action: () => setActiveTab('banco-aulas') },
+    { id: 'banco-historias', title: 'Histórias Infantil', icon: BookMarked, count: stories.length, action: () => setActiveTab('banco-historias') },
+    { id: 'banco-biblico', title: 'Aulas Bíblicas', icon: BookOpenCheck, count: bibleLessons.length, action: () => setActiveTab('banco-biblico') },
+    { id: 'banco-materiais', title: 'Banco de Materiais', icon: Package, action: () => setActiveTab('banco-materiais') },
+    { id: 'banco-musicas', title: 'Músicas e Cantigas', icon: Music, count: songs.length, action: () => setActiveTab('banco-musicas') },
+    { id: 'banco-brincadeiras', title: 'Brincadeiras e Jogos', icon: Gamepad2, count: games.length, action: () => setActiveTab('banco-brincadeiras') },
+    { id: 'banco-bncc', title: 'Consulta BNCC', icon: FileText, badge: 'Oficial', action: () => setActiveTab('banco-bncc') },
+    { id: 'banco-apostilas', title: 'Banco de Apostilas', icon: Files, action: () => setActiveTab('banco-apostilas') },
+    { id: 'gerar-ia', title: 'Gerar com IA', icon: Sparkles, action: onOpenAiAssistant },
+    { id: 'configuracoes', title: 'Configurações', icon: Settings, action: onOpenSettings },
+  ];
+
+  const featured = currentWeekPlanning;
+  const featuredTotalLessons = featured
+    ? DAY_KEYS.reduce((sum, d) => sum + (featured.days?.[d.key]?.lessons?.length ?? 0), 0)
+    : 0;
+
   return (
-    <div className="space-y-8 pb-12 animate-in fade-in duration-300">
+    <div className="space-y-6 pb-12 animate-in fade-in duration-300">
       
-      {/* Hero Welcome Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-blue-700 via-indigo-700 to-purple-800 text-white p-6 sm:p-8 shadow-xl">
-        <div className="relative z-10 max-w-2xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 backdrop-blur-md text-xs font-semibold text-blue-100 mb-4 border border-white/20">
-            <Award className="w-3.5 h-3.5 text-yellow-300" />
-            <span>Educação Infantil</span>
-          </div>
-
-          <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight mb-3">
-            Planejamento Pedagógico Semanal
+      {/* Cabeçalho compacto: semana atual + ações principais */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+            Início{settings?.teacherName ? `, ${settings.teacherName.split(' ')[0]}` : ''}
           </h1>
-          <p className="text-blue-100 text-sm sm:text-base leading-relaxed mb-6">
-            Crie planejamentos completos para a Educação Infantil com rotina diária, códigos BNCC, banco de conteúdos e exportação instantânea para PDF e Word (DOCX).
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1.5">
+            <CalendarDays className="w-4 h-4 text-blue-600" />
+            <span>{weekDates.weekNum} • {formatIsoToBrDate(weekDates.startDateIso)} a {formatIsoToBrDate(weekDates.endDateIso)}</span>
           </p>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              id="dash-hero-new-btn"
-              onClick={handleCreateNew}
-              className="px-5 py-3 rounded-2xl bg-white text-blue-700 hover:bg-blue-50 font-bold text-sm shadow-lg shadow-black/10 flex items-center gap-2 transition-transform active:scale-95"
-            >
-              <PlusCircle className="w-5 h-5 text-emerald-600" />
-              <span>Novo Planejamento</span>
-            </button>
-
-            <button
-              id="dash-hero-ai-btn"
-              onClick={onOpenAiAssistant}
-              className="px-5 py-3 rounded-2xl bg-gradient-to-r from-purple-500 to-indigo-500 hover:from-purple-600 hover:to-indigo-600 text-white font-bold text-sm shadow-lg flex items-center gap-2 transition-transform active:scale-95"
-            >
-              <Sparkles className="w-5 h-5 text-yellow-300" />
-              <span>Gerar com IA</span>
-            </button>
-          </div>
         </div>
 
-        {/* Abstract Decorative Circles */}
-        <div className="absolute -right-10 -bottom-10 w-64 h-64 rounded-full bg-white/5 blur-2xl pointer-events-none" />
-        <div className="absolute right-20 -top-10 w-48 h-48 rounded-full bg-indigo-500/20 blur-xl pointer-events-none" />
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            id="dash-hero-new-btn"
+            onClick={handleCreateNew}
+            className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm flex items-center gap-2 transition-colors"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Novo Planejamento</span>
+          </button>
+
+          <button
+            id="dash-hero-ai-btn"
+            onClick={onOpenAiAssistant}
+            className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-sm shadow-sm flex items-center gap-2 transition-colors"
+          >
+            <Sparkles className="w-4 h-4 text-yellow-300" />
+            <span>Gerar com IA</span>
+          </button>
+        </div>
       </div>
 
-      {/* Grid of Main Modules */}
-      <div>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <span>Módulos do Sistema</span>
-          </h2>
-          <span className="text-xs text-slate-500 font-medium">9 Módulos Principais</span>
-        </div>
+      {/* Planejamento da semana atual em destaque */}
+      {featured ? (
+        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
+            <div>
+              <p className="text-xs font-extrabold tracking-wider text-blue-600 dark:text-blue-400 uppercase mb-1">
+                Esta semana
+              </p>
+              <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                {featured.className} – {featured.year}
+              </h2>
+              <p className="text-sm text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+                {featured.generalTheme || 'Sem tema cadastrado'} • {featured.teacher || settings?.teacherName || 'Professor(a)'} ({featured.period || settings?.defaultPeriod || 'Vespertino'})
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-bold text-xs">
+              {featured.week}
+            </span>
+          </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {modules.map((mod) => {
-            const Icon = mod.icon;
-            return (
-              <div
-                key={mod.id}
-                id={`dash-module-card-${mod.id}`}
-                role="button"
-                tabIndex={0}
-                aria-label={mod.title}
-                onClick={mod.action}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    mod.action();
-                  }
-                }}
-                className="group relative bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 hover:shadow-xl hover:-translate-y-1 transition-all cursor-pointer overflow-hidden focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              >
-                <div className="flex items-start justify-between mb-3">
-                  <div className={`w-12 h-12 rounded-2xl bg-gradient-to-tr ${mod.color} text-white flex items-center justify-center shadow-md group-hover:scale-110 transition-transform`}>
-                    <Icon className="w-6 h-6" />
+          {/* Resumo por dia: quantas aulas e o que falta preencher */}
+          <div className="grid grid-cols-5 gap-2 mb-4">
+            {DAY_KEYS.map((d) => {
+              const day = featured.days?.[d.key];
+              const count = day?.lessons?.length ?? 0;
+              return (
+                <div
+                  key={d.key}
+                  className={`rounded-xl border p-2.5 text-center ${count === 0 ? 'border-amber-200 bg-amber-50/60 dark:border-amber-900/50 dark:bg-amber-950/20' : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40'}`}
+                >
+                  <div className="text-xs font-extrabold text-slate-900 dark:text-white">{d.short}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">{day?.dateStr || ''}</div>
+                  <div className={`mt-1 text-xs font-bold ${count === 0 ? 'text-amber-700 dark:text-amber-400' : 'text-slate-700 dark:text-slate-300'}`}>
+                    {count === 0 ? 'Sem aulas' : `${count} ${count === 1 ? 'aula' : 'aulas'}`}
                   </div>
+                </div>
+              );
+            })}
+          </div>
 
-                  {mod.count !== undefined ? (
-                    <span className="px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs">
-                      {mod.count} {mod.count === 1 ? 'item' : 'itens'}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+              {featuredTotalLessons === 0
+                ? 'Nenhuma aula lançada nesta semana ainda.'
+                : `${featuredTotalLessons} ${featuredTotalLessons === 1 ? 'aula lançada' : 'aulas lançadas'} na semana.`}
+            </p>
+            <button
+              onClick={() => openPlanning(featured)}
+              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm flex items-center gap-2 transition-colors"
+            >
+              <span>Abrir no editor</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </section>
+      ) : (
+        <section className="bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 rounded-2xl p-5 sm:p-6 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <Calendar className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                  Nenhum planejamento para esta semana
+                </h2>
+                <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                  {weekDates.weekNum} ({formatIsoToBrDate(weekDates.startDateIso)} a {formatIsoToBrDate(weekDates.endDateIso)}) ainda não tem planejamento.
+                </p>
+                {mostRecentPlanning && (
+                  <button
+                    onClick={() => openPlanning(mostRecentPlanning)}
+                    className="mt-2 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1"
+                  >
+                    <span>Mais recente: {mostRecentPlanning.className} — {mostRecentPlanning.week}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+            <button
+              onClick={handleCreateNew}
+              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm flex items-center gap-2 transition-colors"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Criar planejamento desta semana</span>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Pendências */}
+      {pendencies.length > 0 ? (
+        <section className="bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 rounded-2xl p-5 shadow-sm">
+          <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2 mb-3">
+            <AlertTriangle className="w-5 h-5 text-amber-600" />
+            <span>Pendências</span>
+            <span className="px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900 text-amber-800 dark:text-amber-200 font-bold text-xs">
+              {pendencies.length}
+            </span>
+          </h2>
+          <div className="space-y-2">
+            {pendencies.map((item) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200/70 dark:border-amber-900/40 bg-white dark:bg-slate-900 px-4 py-3"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Icon className="w-4 h-4 mt-0.5 shrink-0 text-amber-600" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">{item.title}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">{item.body}</p>
+                    </div>
+                  </div>
+                  {item.onAction && (
+                    <button
+                      onClick={item.onAction}
+                      className="shrink-0 px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors"
+                    >
+                      {item.actionLabel}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : (
+        <p className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5 px-1">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          <span>Nenhuma pendência — tudo sincronizado.</span>
+        </p>
+      )}
+
+      {/* Atalhos compactos */}
+      <div>
+        <h2 className="text-base font-bold text-slate-900 dark:text-white mb-3 px-1">
+          Atalhos
+        </h2>
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+          {shortcuts.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                id={`dash-shortcut-${item.id}`}
+                onClick={item.action}
+                aria-label={item.title}
+                className="group flex items-center gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 text-left hover:border-blue-300 dark:hover:border-blue-800 hover:shadow-md transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <span className="w-9 h-9 shrink-0 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 group-hover:bg-blue-50 group-hover:text-blue-600 dark:group-hover:bg-blue-950 dark:group-hover:text-blue-400 flex items-center justify-center transition-colors">
+                  <Icon className="w-4.5 h-4.5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-bold text-slate-900 dark:text-white">
+                    {item.title}
+                  </span>
+                  {item.count !== undefined ? (
+                    <span className="block text-xs text-slate-500 dark:text-slate-400 font-medium">
+                      {item.count} {item.count === 1 ? 'item' : 'itens'}
                     </span>
-                  ) : mod.badge ? (
-                    <span className="px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 font-semibold text-[11px]">
-                      {mod.badge}
+                  ) : item.badge ? (
+                    <span className="block text-xs text-blue-600 dark:text-blue-400 font-semibold">
+                      {item.badge}
                     </span>
                   ) : null}
-                </div>
-
-                <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors flex items-center justify-between">
-                  <span>{mod.title}</span>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:translate-x-1 transition-transform" />
-                </h3>
-
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                  {mod.description}
-                </p>
-              </div>
+                </span>
+                <ChevronRight className="w-4 h-4 shrink-0 text-slate-500 group-hover:translate-x-0.5 group-hover:text-blue-600 transition-all" />
+              </button>
             );
           })}
         </div>
@@ -280,15 +406,11 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 role="button"
                 tabIndex={0}
                 aria-label={`Editar planejamento ${p.className} ${p.week}`}
-                onClick={() => {
-                  onSelectPlanning(p);
-                  setActiveTab('novo-planejamento');
-                }}
+                onClick={() => openPlanning(p)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
-                    onSelectPlanning(p);
-                    setActiveTab('novo-planejamento');
+                    openPlanning(p);
                   }
                 }}
                 className="p-4 rounded-xl border border-slate-100 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-800 bg-slate-50/50 dark:bg-slate-800/40 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition-all cursor-pointer flex flex-wrap items-center justify-between gap-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -298,7 +420,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <span className="font-extrabold text-sm text-slate-900 dark:text-white">
                       {p.className} – {p.year}
                     </span>
-                    <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">
+                    <span className="px-2 py-0.5 rounded text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200">
                       {p.week}
                     </span>
                   </div>

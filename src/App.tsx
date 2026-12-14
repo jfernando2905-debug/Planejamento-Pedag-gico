@@ -67,7 +67,23 @@ import { ensureAccessProfile, isAdminProfile, type AccessProfile } from './lib/a
 import { shareDoc, shareDocs, sharerDisplayName, unshareDoc } from './lib/sharing';
 import { getWeekDates, buildDefaultRoutineForDay } from './lib/dateUtils';
 import { loadUiValue, saveUiValue } from './lib/uiState';
-import { WifiOff } from 'lucide-react';
+import { WifiOff, Bell, AlertTriangle, ChevronDown } from 'lucide-react';
+
+// Título da aba do navegador por tela (item 12b).
+const TAB_TITLES: Record<string, string> = {
+  dashboard: 'Início',
+  'novo-planejamento': 'Novo Planejamento',
+  planejamentos: 'Meus Planejamentos',
+  'banco-aulas': 'Planos de Aula',
+  'banco-historias': 'Histórias Infantil',
+  'banco-biblico': 'Aulas Bíblicas',
+  'banco-materiais': 'Banco de Materiais',
+  'banco-musicas': 'Músicas e Cantigas',
+  'banco-brincadeiras': 'Brincadeiras e Jogos',
+  'banco-bncc': 'Consulta BNCC',
+  'banco-apostilas': 'Banco de Apostilas',
+  'gestao-acessos': 'Gestão de Acessos',
+};
 
 function createFreshPlanning(userId: string, currentSettings: SchoolSettings | null): WeeklyPlanning {
   const weekData = getWeekDates();
@@ -204,6 +220,9 @@ export default function App() {
   const [accessProfile, setAccessProfile] = useState<AccessProfile | null>(null);
   const [emailVerified, setEmailVerified] = useState<boolean>(true);
   const isAdmin = isAdminProfile(accessProfile);
+  // Item 11: pedidos de acesso aguardando (só para o admin) — contagem
+  // leve sobre a coleção `users`, a mesma que a Gestão de Acessos já lê.
+  const [pendingAccessCount, setPendingAccessCount] = useState(0);
   const accessBlocked = !!user && !!accessProfile
     && (accessProfile.status !== 'approved' || !emailVerified);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -211,6 +230,31 @@ export default function App() {
     if (saved) return saved === 'dark';
     return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
   });
+
+  // Item 2 (parcial): sidebar recolhível no desktop — preferência
+  // persistida em localStorage; o `main` e os avisos acompanham a largura.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('pp:sidebar:collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('pp:sidebar:collapsed', next ? '1' : '0');
+      } catch {
+        // Preferência não crítica; o estado em memória continua valendo.
+      }
+      return next;
+    });
+  };
+
+  // Item 12a: centro de avisos — os banners empilhados viram uma lista
+  // expansível sob um único indicador (nenhuma informação é perdida).
+  const [noticesOpen, setNoticesOpen] = useState(false);
 
   // Data States
   const [plannings, setPlannings] = useState<WeeklyPlanning[]>([]);
@@ -373,6 +417,68 @@ export default function App() {
     window.addEventListener('popstate', onPopStateCloseAppModal);
     return () => window.removeEventListener('popstate', onPopStateCloseAppModal);
   }, []);
+
+  // Item 12b: título da aba do navegador acompanha a tela ativa.
+  useEffect(() => {
+    document.title = activeTab === 'dashboard'
+      ? 'CCC Planejamento'
+      : `${TAB_TITLES[activeTab] ?? 'Início'} — CCC Planejamento`;
+  }, [activeTab]);
+
+  // Item 11 (admin): conta os pedidos de acesso pendentes em tempo real.
+  useEffect(() => {
+    if (!isAdmin || !user) {
+      setPendingAccessCount(0);
+      return;
+    }
+    const unsub = onSnapshot(collection(db, 'users'), (snapshot) => {
+      let count = 0;
+      snapshot.forEach((d) => {
+        const status = (d.data() as AccessProfile).status;
+        if (status !== 'approved' && status !== 'denied') count++;
+      });
+      setPendingAccessCount(count);
+    }, () => undefined);
+    return () => unsub();
+  }, [isAdmin, user?.uid]);
+
+  // Item 4 (parcial): atalhos de teclado globais do desktop.
+  // - `Esc` fecha o centro de avisos ou o modal aberto (o Esc do ItemMenu
+  //   continua sendo tratado pelo próprio ItemMenu; aqui só agimos quando
+  //   há um modal do App ou o tour aberto).
+  // - `/` foca a busca da tela atual (quando houver campo "Pesquisar...").
+  // Ctrl+S NÃO entra aqui — é do editor (outra frente).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing = !!target && (
+        target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable
+      );
+      if (e.key === 'Escape') {
+        if (noticesOpen) {
+          setNoticesOpen(false);
+        } else if (tourOpen) {
+          handleCloseTour();
+        } else if (anyAppModalOpen) {
+          closeTopAppModalRef.current();
+        }
+        return;
+      }
+      if (e.key === '/' && !typing && !anyAppModalOpen && !tourOpen) {
+        const search = document.querySelector('main input[placeholder^="Pesquisar"]') as HTMLInputElement | null;
+        if (search) {
+          e.preventDefault();
+          search.focus();
+          search.select();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [anyAppModalOpen, tourOpen, noticesOpen]);
 
   // PWA Install Prompt & Network State
   const [installPrompt, setInstallPrompt] = useState<any>(null);
@@ -1739,6 +1845,80 @@ export default function App() {
     navigateToTab('novo-planejamento');
   };
 
+  const handleDismissRecoveryDraft = () => {
+    if (!recoveryDraft) return;
+    dismissedRecoveryDraftIdsRef.current.add(recoveryDraft.planningId);
+    try {
+      const key = `dismissed-recovery:${auth.currentUser?.uid || ''}`;
+      const prev = JSON.parse(localStorage.getItem(key) || '[]');
+      localStorage.setItem(key, JSON.stringify([...new Set([...(Array.isArray(prev) ? prev : []), recoveryDraft.planningId])]));
+    } catch {
+      // Non-critical preference; the in-memory dismissal still applies.
+    }
+    setRecoveryDraft(null);
+  };
+
+  // Item 12a: centro de avisos — consolida os banners que ficavam
+  // empilhados acima do conteúdo (rascunho, erros de carga, pendências de
+  // sincronização e aviso genérico) num único indicador expansível, sem
+  // perder nenhuma informação nem ação. A faixa de offline continua
+  // separada: é um indicador de status, não um aviso descartável.
+  // (Definido antes dos early returns: contém um useEffect.)
+  type NoticeAction = { label: string; onClick: () => void; primary?: boolean };
+  type Notice = { id: string; tone: 'amber' | 'red'; title: string; body: string; actions: NoticeAction[] };
+  const notices: Notice[] = [
+    ...(recoveryDraft ? [{
+      id: 'recovery-draft',
+      tone: 'amber' as const,
+      title: 'Encontramos um rascunho local mais recente',
+      body: 'Ele foi preservado neste dispositivo e ainda não substituiu o planejamento salvo na nuvem.',
+      actions: [
+        { label: 'Recuperar rascunho', onClick: handleRecoverDraft, primary: true },
+        { label: 'Continuar com a nuvem', onClick: handleDismissRecoveryDraft },
+      ],
+    }] : []),
+    ...Object.entries(bankErrors).map(([key, message]) => ({
+      id: `bank-error-${key}`,
+      tone: 'red' as const,
+      title: 'Não foi possível carregar seus dados',
+      body: message,
+      actions: [{ label: 'Tentar novamente', onClick: () => bankRetryRef.current[key]?.(), primary: true }],
+    })),
+    ...(pendingSyncIds.length > 0 ? [{
+      id: 'pending-sync',
+      tone: 'amber' as const,
+      title: pendingSyncIds.length === 1 ? '1 planejamento pendente de sincronização' : `${pendingSyncIds.length} planejamentos pendentes de sincronização`,
+      body: 'As alterações estão salvas neste dispositivo e serão enviadas quando a conexão permitir.',
+      actions: [{ label: 'Sincronizar agora', onClick: () => void flushPendingRef.current(), primary: true }],
+    }] : []),
+    ...(pendingBankOps.length > 0 ? [{
+      id: 'pending-bank-ops',
+      tone: 'amber' as const,
+      title: 'Itens pendentes de sincronização',
+      body: `Não foi possível sincronizar: ${pendingBankOps.map(op => op.label).join(', ')}. Eles continuam visíveis neste dispositivo.`,
+      actions: [{ label: 'Tentar novamente', onClick: () => void retryPendingBankOps(), primary: true }],
+    }] : []),
+    ...(appNotice ? [{
+      id: 'app-notice',
+      tone: 'red' as const,
+      title: 'Aviso',
+      body: appNotice,
+      actions: [{ label: 'Descartar', onClick: () => setAppNotice(null) }],
+    }] : []),
+  ];
+
+  // Abre o centro de avisos sozinho quando o primeiro aviso surge, para
+  // nada importante passar despercebido; depois disso, quem controla é a
+  // professora (o sino mostra a contagem).
+  const prevNoticeCountRef = useRef(0);
+  useEffect(() => {
+    if (prevNoticeCountRef.current === 0 && notices.length > 0) setNoticesOpen(true);
+    prevNoticeCountRef.current = notices.length;
+  }, [notices.length]);
+
+  // Margem esquerda dos avisos acompanha a largura da sidebar no desktop.
+  const bannerMarginClass = sidebarCollapsed ? 'lg:ml-24 lg:mr-8' : 'lg:ml-72 lg:mr-8';
+
   // Loading Screen
   if (authLoading) {
     return (
@@ -1790,83 +1970,55 @@ export default function App() {
         </div>
       )}
 
-      {recoveryDraft && (
-        <div className="mx-4 mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 shadow-sm lg:ml-72 lg:mr-8">
-          <p className="font-bold">Encontramos um rascunho local mais recente</p>
-          <p className="mt-1 text-amber-800">Ele foi preservado neste dispositivo e ainda não substituiu o planejamento salvo na nuvem.</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button type="button" onClick={handleRecoverDraft} className="rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700">
-              Recuperar rascunho
-            </button>
-            <button type="button" onClick={() => {
-              dismissedRecoveryDraftIdsRef.current.add(recoveryDraft.planningId);
-              try {
-                const key = `dismissed-recovery:${auth.currentUser?.uid || ''}`;
-                const prev = JSON.parse(localStorage.getItem(key) || '[]');
-                localStorage.setItem(key, JSON.stringify([...new Set([...(Array.isArray(prev) ? prev : []), recoveryDraft.planningId])]));
-              } catch {
-                // Non-critical preference; the in-memory dismissal still applies.
-              }
-              setRecoveryDraft(null);
-            }} className="rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100">
-              Continuar com a nuvem
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* M7: visible load errors per section, with retry — never a silently empty screen. */}
-      {Object.entries(bankErrors).map(([key, message]) => (
-        <div key={key} className="mx-4 mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-950 shadow-sm lg:ml-72 lg:mr-8">
-          <p className="font-bold">Não foi possível carregar seus dados</p>
-          <p className="mt-1 text-red-800">{message}</p>
+      {/* Item 12a: centro de avisos — um indicador com lista expansível no
+          lugar dos banners empilhados. Toda a informação e as ações de cada
+          aviso continuam aqui; a faixa de offline segue separada acima. */}
+      {notices.length > 0 && (
+        <div className={`mx-4 mt-4 rounded-2xl border shadow-sm ${bannerMarginClass} ${notices.some(n => n.tone === 'red') ? 'border-red-200 bg-red-50/60' : 'border-amber-200 bg-amber-50/60'}`}>
           <button
             type="button"
-            onClick={() => bankRetryRef.current[key]?.()}
-            className="mt-3 rounded-xl bg-red-600 px-3 py-2 text-xs font-bold text-white hover:bg-red-700"
+            onClick={() => setNoticesOpen(prev => !prev)}
+            aria-expanded={noticesOpen}
+            className="flex w-full items-center justify-between gap-3 p-4 text-left"
           >
-            Tentar novamente
+            <span className="flex items-center gap-2 text-sm font-bold text-slate-900">
+              <span className="relative flex items-center justify-center">
+                <Bell className="w-5 h-5 text-slate-700" />
+                <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-xs font-extrabold text-white">
+                  {notices.length}
+                </span>
+              </span>
+              {notices.length === 1 ? 'Você tem 1 aviso' : `Você tem ${notices.length} avisos`}
+            </span>
+            <ChevronDown className={`w-5 h-5 shrink-0 text-slate-500 transition-transform ${noticesOpen ? 'rotate-180' : ''}`} />
           </button>
-        </div>
-      ))}
-
-      {/* A4: plannings waiting to sync, with a manual retry. */}
-      {pendingSyncIds.length > 0 && (
-        <div className="mx-4 mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 shadow-sm lg:ml-72 lg:mr-8">
-          <p className="font-bold">{pendingSyncIds.length === 1 ? '1 planejamento pendente de sincronização' : `${pendingSyncIds.length} planejamentos pendentes de sincronização`}</p>
-          <p className="mt-1 text-amber-800">As alterações estão salvas neste dispositivo e serão enviadas quando a conexão permitir.</p>
-          <button
-            type="button"
-            onClick={() => void flushPendingRef.current()}
-            className="mt-3 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700"
-          >
-            Sincronizar agora
-          </button>
-        </div>
-      )}
-
-      {/* M7: bank items that failed to sync stay listed as pending, with retry. */}
-      {pendingBankOps.length > 0 && (
-        <div className="mx-4 mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 shadow-sm lg:ml-72 lg:mr-8">
-          <p className="font-bold">Itens pendentes de sincronização</p>
-          <p className="mt-1 text-amber-800">
-            Não foi possível sincronizar: {pendingBankOps.map(op => op.label).join(', ')}. Eles continuam visíveis neste dispositivo.
-          </p>
-          <button
-            type="button"
-            onClick={() => void retryPendingBankOps()}
-            className="mt-3 rounded-xl bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700"
-          >
-            Tentar novamente
-          </button>
-        </div>
-      )}
-
-      {/* Generic notice (e.g. a delete that failed remotely). */}
-      {appNotice && (
-        <div className="mx-4 mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-950 shadow-sm lg:ml-72 lg:mr-8 flex items-start justify-between gap-3">
-          <p className="font-semibold">{appNotice}</p>
-          <button type="button" onClick={() => setAppNotice(null)} className="shrink-0 rounded-lg px-2 py-1 text-xs font-bold text-red-800 hover:bg-red-100" aria-label="Fechar aviso">✕</button>
+          {noticesOpen && (
+            <div className="divide-y divide-slate-200/70 border-t border-slate-200/70">
+              {notices.map((notice) => (
+                <div key={notice.id} className="flex items-start gap-3 p-4 text-sm">
+                  <AlertTriangle className={`mt-0.5 w-5 h-5 shrink-0 ${notice.tone === 'red' ? 'text-red-600' : 'text-amber-600'}`} />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-slate-900">{notice.title}</p>
+                    <p className="mt-1 text-slate-700">{notice.body}</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {notice.actions.map((action) => (
+                        <button
+                          key={action.label}
+                          type="button"
+                          onClick={action.onClick}
+                          className={action.primary
+                            ? `rounded-xl px-3 py-2 text-xs font-bold text-white hover:opacity-90 ${notice.tone === 'red' ? 'bg-red-600 hover:bg-red-700' : 'bg-amber-600 hover:bg-amber-700'}`
+                            : 'rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100'}
+                        >
+                          {action.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -1886,22 +2038,13 @@ export default function App() {
         installPrompt={installPrompt}
         onInstallPwa={handleInstallPwa}
         onNewPlanning={handleCreateNewPlanning}
+        collapsed={sidebarCollapsed}
+        onToggleCollapsed={toggleSidebarCollapsed}
       />
 
-      {/* Main App Canvas */}
-      <main className="lg:pl-64 w-full min-h-screen px-4 sm:px-6 lg:px-8 py-6 max-w-7xl mx-auto">
-        {['banco-aulas', 'banco-historias', 'banco-musicas', 'banco-brincadeiras', 'banco-materiais', 'banco-biblico'].includes(activeTab) && (
-          <label className="mb-4 flex cursor-pointer items-center justify-end gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-            <input
-              type="checkbox"
-              checked={hideSamples}
-              onChange={toggleHideSamples}
-              className="h-4 w-4 accent-blue-600"
-            />
-            Ocultar exemplos
-          </label>
-        )}
-        
+      {/* Main App Canvas — item 1 (parcial): teto sobe de 1280px para 1600px;
+          item 2: o padding acompanha a sidebar recolhida (lg:pl-16). */}
+      <main className={`w-full min-h-screen px-4 sm:px-6 lg:px-8 py-6 max-w-[1600px] mx-auto ${sidebarCollapsed ? 'lg:pl-16' : 'lg:pl-64'}`}>
         {activeTab === 'dashboard' && (
           <Dashboard
             setActiveTab={navigateToTab}
@@ -1919,6 +2062,15 @@ export default function App() {
               navigateToTab('novo-planejamento');
             }}
             onNewPlanning={handleCreateNewPlanning}
+            pendingSyncCount={pendingSyncIds.length}
+            hasRecoveryDraft={!!recoveryDraft}
+            pendingAccessCount={pendingAccessCount}
+            isAdmin={isAdmin}
+            onSyncNow={() => void flushPendingRef.current()}
+            onShowNotices={() => {
+              setNoticesOpen(true);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
           />
         )}
 
@@ -1990,6 +2142,8 @@ export default function App() {
             onSaveLesson={handleSaveLesson}
             onDeleteLesson={handleDeleteLesson}
             onToggleFavorite={handleToggleFavoriteLesson}
+            hideSamples={hideSamples}
+            onToggleHideSamples={toggleHideSamples}
           />
         )}
 
@@ -2004,6 +2158,8 @@ export default function App() {
             onUnshareItem={(story) => handleUnshareBankItem('stories', story)}
             onShareWholeBank={(uids) => handleShareWholeBank('stories', realStories, uids)}
             onCopyShared={handleCopySharedStory}
+            hideSamples={hideSamples}
+            onToggleHideSamples={toggleHideSamples}
           />
         )}
 
@@ -2018,6 +2174,8 @@ export default function App() {
             onUnshareItem={(song) => handleUnshareBankItem('songs', song)}
             onShareWholeBank={(uids) => handleShareWholeBank('songs', realSongs, uids)}
             onCopyShared={handleCopySharedSong}
+            hideSamples={hideSamples}
+            onToggleHideSamples={toggleHideSamples}
           />
         )}
 
@@ -2027,6 +2185,8 @@ export default function App() {
             loading={banksLoading.games}
             onSaveGame={handleSaveGame}
             onDeleteGame={handleDeleteGame}
+            hideSamples={hideSamples}
+            onToggleHideSamples={toggleHideSamples}
           />
         )}
 
@@ -2037,6 +2197,8 @@ export default function App() {
             onSaveBibleLesson={handleSaveBibleLesson}
             onDeleteBibleLesson={handleDeleteBibleLesson}
             onToggleFavorite={handleToggleFavoriteBible}
+            hideSamples={hideSamples}
+            onToggleHideSamples={toggleHideSamples}
           />
         )}
 

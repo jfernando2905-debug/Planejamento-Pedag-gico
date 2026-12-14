@@ -19,6 +19,7 @@ import { loadUiValue, saveUiValue } from '../lib/uiState';
 import { auth } from '../lib/firebase';
 import { ConfirmModal } from './ConfirmModal';
 import { PrimaryButton } from './PrimaryButton';
+import { normalizeText } from '../lib/storyUtils';
 
 interface BibleBankProps {
   bibleLessons: BibleLesson[];
@@ -26,7 +27,11 @@ interface BibleBankProps {
   onDeleteBibleLesson: (id: string) => void;
   onToggleFavorite?: (id: string) => void;
   loading?: boolean;
+  /** Oculta os itens de exemplo do banco (controlado no App). */
+  hideSamples?: boolean;
+  onToggleHideSamples?: () => void;
 }
+
 
 export const BibleBank: React.FC<BibleBankProps> = ({
   bibleLessons = [],
@@ -34,6 +39,8 @@ export const BibleBank: React.FC<BibleBankProps> = ({
   onDeleteBibleLesson,
   onToggleFavorite,
   loading = false,
+  hideSamples = false,
+  onToggleHideSamples,
 }) => {
   const [searchTerm, setSearchTerm] = useState(() => loadUiValue('pp:bible-bank:search', ''));
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>(() => loadUiValue('pp:bible-bank:category', 'todos'));
@@ -115,13 +122,13 @@ export const BibleBank: React.FC<BibleBankProps> = ({
 
   const filtered = safeBibleLessons.filter((b) => {
     if (!b) return false;
-    const term = searchTerm.toLowerCase();
-    const matchesSearch = 
-      (b.title || '').toLowerCase().includes(term) ||
-      (b.passage && b.passage.toLowerCase().includes(term)) ||
-      (b.principle && b.principle.toLowerCase().includes(term)) ||
-      (b.keyVerse && b.keyVerse.toLowerCase().includes(term)) ||
-      (b.objectives && b.objectives.toLowerCase().includes(term));
+    const term = normalizeText(searchTerm);
+    const matchesSearch =
+      normalizeText(b.title || '').includes(term) ||
+      (b.passage && normalizeText(b.passage).includes(term)) ||
+      (b.principle && normalizeText(b.principle).includes(term)) ||
+      (b.keyVerse && normalizeText(b.keyVerse).includes(term)) ||
+      (b.objectives && normalizeText(b.objectives).includes(term));
     
     if (selectedCategoryFilter === 'favoritos') {
       return matchesSearch && b.isFavorite;
@@ -164,7 +171,7 @@ export const BibleBank: React.FC<BibleBankProps> = ({
       {/* Search & Filter Row */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
         <div className="relative w-full sm:w-96">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
           <input
             type="text"
             value={searchTerm}
@@ -173,6 +180,18 @@ export const BibleBank: React.FC<BibleBankProps> = ({
             className="w-full pl-10 pr-4 py-2.5 text-xs rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500 shadow-sm"
           />
         </div>
+
+        {onToggleHideSamples && (
+          <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={hideSamples}
+              onChange={onToggleHideSamples}
+              className="h-4 w-4 accent-blue-600"
+            />
+            Ocultar exemplos
+          </label>
+        )}
 
         <div className="flex items-center gap-2 w-full sm:w-auto">
           <button
@@ -200,9 +219,9 @@ export const BibleBank: React.FC<BibleBankProps> = ({
       </div>
 
       {/* Bible Lessons Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
         {loading ? (
-          <div className="col-span-full py-16 text-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-sm text-slate-400 animate-pulse">
+          <div className="col-span-full py-16 text-center bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-sm text-slate-500 animate-pulse">
             Carregando…
           </div>
         ) : filtered.length === 0 ? (
@@ -211,7 +230,7 @@ export const BibleBank: React.FC<BibleBankProps> = ({
             <p className="text-sm font-bold text-slate-600 dark:text-slate-400">
               Nenhuma aula bíblica encontrada no banco.
             </p>
-            <p className="text-xs text-slate-400 max-w-sm mx-auto">
+            <p className="text-xs text-slate-500 max-w-sm mx-auto">
               Clique em "Nova Aula Bíblica" acima para cadastrar lições espirituais ou devocionais para a sua turma.
             </p>
           </div>
@@ -227,17 +246,17 @@ export const BibleBank: React.FC<BibleBankProps> = ({
                 <div className="flex items-start justify-between gap-2">
                   <div className="space-y-1">
                     <h3 className="text-sm font-extrabold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors leading-snug">
-                      {lesson.title}{lesson.isSample && <span className="ml-2 align-middle text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}
+                      {lesson.title}{lesson.isSample && <span className="ml-2 align-middle text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}
                     </h3>
                     
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {lesson.passage && (
-                        <span className="px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-950/80 text-indigo-800 dark:text-indigo-300 text-[10px] font-bold border border-indigo-200 dark:border-indigo-800">
+                        <span className="px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-950/80 text-indigo-800 dark:text-indigo-300 text-xs font-bold border border-indigo-200 dark:border-indigo-800">
                           📖 {lesson.passage}
                         </span>
                       )}
                       {lesson.principle && (
-                        <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 text-[10px] font-bold border border-amber-200 dark:border-amber-800">
+                        <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 text-xs font-bold border border-amber-200 dark:border-amber-800">
                           ✨ {lesson.principle}
                         </span>
                       )}
@@ -262,7 +281,7 @@ export const BibleBank: React.FC<BibleBankProps> = ({
 
                 {/* Key Verse Callout */}
                 {lesson.keyVerse && (
-                  <div className="p-3 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/40 text-[11px] text-amber-950 dark:text-amber-200 italic flex items-start gap-2">
+                  <div className="p-3 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/70 dark:border-amber-900/40 text-xs text-amber-950 dark:text-amber-200 italic flex items-start gap-2">
                     <Quote className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
                     <span className="line-clamp-2">"{lesson.keyVerse}"</span>
                   </div>
@@ -277,7 +296,7 @@ export const BibleBank: React.FC<BibleBankProps> = ({
 
                 {/* Materials preview */}
                 {lesson.materials && (
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
+                  <div className="text-xs text-slate-500 dark:text-slate-400 line-clamp-1">
                     <strong className="text-slate-700 dark:text-slate-300">Materiais:</strong> {lesson.materials}
                   </div>
                 )}
@@ -296,7 +315,7 @@ export const BibleBank: React.FC<BibleBankProps> = ({
                 <div className="flex items-center gap-1">
                   <button
                     onClick={() => handleOpenEditModal(lesson)}
-                    className="min-h-11 min-w-11 p-1.5 rounded-xl text-slate-400 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center"
+                    className="min-h-11 min-w-11 p-1.5 rounded-xl text-slate-500 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center"
                     title="Editar aula bíblica"
                     aria-label="Editar aula bíblica"
                   >
@@ -304,7 +323,7 @@ export const BibleBank: React.FC<BibleBankProps> = ({
                   </button>
                   <button
                     onClick={() => setItemToDelete(lesson)}
-                    className="min-h-11 min-w-11 p-1.5 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors flex items-center justify-center"
+                    className="min-h-11 min-w-11 p-1.5 rounded-xl text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors flex items-center justify-center"
                     title="Excluir aula bíblica"
                     aria-label="Excluir aula bíblica"
                   >
@@ -323,7 +342,7 @@ export const BibleBank: React.FC<BibleBankProps> = ({
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-5 my-auto max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
               <div>
-                <span className="px-2.5 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 text-[11px] font-bold">
+                <span className="px-2.5 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 text-xs font-bold">
                   📖 {viewingLesson.passage || 'Aula Bíblica'}
                 </span>
                 <h2 className="text-lg font-extrabold text-slate-900 dark:text-white mt-1">
@@ -339,7 +358,7 @@ export const BibleBank: React.FC<BibleBankProps> = ({
               <button
                 onClick={() => setViewingLesson(null)}
                 aria-label="Fechar detalhes"
-                className="min-h-11 min-w-11 p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center"
+                className="min-h-11 min-w-11 p-2 rounded-xl text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -347,7 +366,7 @@ export const BibleBank: React.FC<BibleBankProps> = ({
 
             {viewingLesson.keyVerse && (
               <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 space-y-1">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-400">
+                <span className="text-xs font-extrabold uppercase tracking-wider text-amber-800 dark:text-amber-400">
                   Versículo Chave
                 </span>
                 <p className="text-xs text-amber-950 dark:text-amber-100 italic font-medium">
@@ -426,7 +445,7 @@ export const BibleBank: React.FC<BibleBankProps> = ({
                 type="button"
                 onClick={() => setIsModalOpen(false)}
                 aria-label="Fechar"
-                className="min-h-11 min-w-11 p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center"
+                className="min-h-11 min-w-11 p-1.5 rounded-xl text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center"
               >
                 <X className="w-5 h-5" />
               </button>

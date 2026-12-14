@@ -6,6 +6,7 @@ import { auth } from '../lib/firebase';
 import { ConfirmModal } from './ConfirmModal';
 import { PrimaryButton } from './PrimaryButton';
 import { ShareModal } from './ShareModal';
+import { normalizeText } from '../lib/storyUtils';
 
 interface SongBankProps {
   songs: Song[];
@@ -22,9 +23,13 @@ interface SongBankProps {
   onShareWholeBank?: (recipientUids: string[]) => Promise<void>;
   /** Salva uma cópia editável de uma música recebida no próprio banco. */
   onCopyShared?: (song: Song) => void;
+  /** Oculta os itens de exemplo do banco (controlado no App). */
+  hideSamples?: boolean;
+  onToggleHideSamples?: () => void;
 }
 
-export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDeleteSong, loading = false, currentUserId, onShareItem, onUnshareItem, onShareWholeBank, onCopyShared }) => {
+
+export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDeleteSong, loading = false, currentUserId, onShareItem, onUnshareItem, onShareWholeBank, onCopyShared, hideSamples = false, onToggleHideSamples }) => {
   const [searchTerm, setSearchTerm] = useState(() => loadUiValue('pp:song-bank:search', ''));
   useEffect(() => { saveUiValue('pp:song-bank:search', searchTerm); }, [searchTerm]);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -41,10 +46,11 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
 
   const safeSongs = Array.isArray(songs) ? songs : [];
 
-  const filtered = safeSongs.filter(s => 
+  const term = normalizeText(searchTerm);
+  const filtered = safeSongs.filter(s =>
     s && (
-      (s.name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (s.author && s.author.toLowerCase().includes(searchTerm.toLowerCase()))
+      normalizeText(s.name || '').includes(term) ||
+      (s.author && normalizeText(s.author).includes(term))
     )
   );
 
@@ -117,27 +123,40 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
         </div>
       </div>
 
-      <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-        <input 
-          type="text"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Pesquisar música..."
-          className="w-full pl-9 pr-4 py-2.5 text-xs sm:text-sm rounded-xl border bg-white dark:bg-slate-900 outline-none"
-        />
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Pesquisar música..."
+            className="w-full pl-9 pr-4 py-2.5 text-xs sm:text-sm rounded-xl border bg-white dark:bg-slate-900 outline-none"
+          />
+        </div>
+        {onToggleHideSamples && (
+          <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={hideSamples}
+              onChange={onToggleHideSamples}
+              className="h-4 w-4 accent-blue-600"
+            />
+            Ocultar exemplos
+          </label>
+        )}
       </div>
 
       {loading ? (
-<div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm animate-pulse">
+<div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-500 text-sm animate-pulse">
           Carregando…
         </div>
       ) : filtered.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-500 text-sm">
           Nenhuma música encontrada no banco.
         </div>
       ) : (
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4 gap-4">
         {filtered.map(s => {
           // Recebida de outra professora: somente leitura, com o nome de quem compartilhou.
           const isSharedWithMe = !!currentUserId && s.userId !== currentUserId;
@@ -147,19 +166,19 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
             <div>
               <div className="flex items-start justify-between">
                 <div>
-                  <h3 className="font-bold text-base text-slate-900 dark:text-white">{s.name}{s.isSample && <span className="ml-2 align-middle text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}</h3>
+                  <h3 className="font-bold text-base text-slate-900 dark:text-white">{s.name}{s.isSample && <span className="ml-2 align-middle text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}</h3>
                   <p className="text-xs text-slate-500">{s.author || 'Domínio Público'}</p>
                 </div>
                 <Music className="w-5 h-5 text-pink-500 shrink-0" />
               </div>
 
               {isSharedWithMe && (
-                <span className="mt-2 inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
+                <span className="mt-2 inline-block text-xs font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
                   Compartilhado por {s.sharedByName || 'outra professora'}
                 </span>
               )}
               {!isSharedWithMe && sharedCount > 0 && (
-                <span className="mt-2 inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
+                <span className="mt-2 inline-block text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
                   Compartilhado com {sharedCount === 1 ? '1 professora' : `${sharedCount} professoras`}
                 </span>
               )}
@@ -183,7 +202,7 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
               {isSharedWithMe ? (
                 <button
                   onClick={() => onCopyShared?.(s)}
-                  className="min-h-11 px-3 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-700 text-white font-bold text-[11px] flex items-center gap-1.5"
+                  className="min-h-11 px-3 py-1.5 rounded-lg bg-pink-600 hover:bg-pink-700 text-white font-bold text-xs flex items-center gap-1.5"
                   title="Salvar uma cópia desta música no meu banco (para editar)"
                 >
                   <Copy className="w-3.5 h-3.5" />
@@ -195,7 +214,7 @@ export const SongBank: React.FC<SongBankProps> = ({ songs = [], onSaveSong, onDe
                     <button onClick={() => setSharingSong(s)} aria-label="Compartilhar música" title="Compartilhar com outra professora" className="min-h-11 min-w-11 p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg flex items-center justify-center"><Share2 className="w-4 h-4" /></button>
                   )}
                   <button onClick={() => openModal(s)} aria-label="Editar música" className="min-h-11 min-w-11 p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg flex items-center justify-center"><Edit2 className="w-4 h-4" /></button>
-                  <button onClick={() => setItemToDelete(s)} aria-label="Excluir música" className="min-h-11 min-w-11 p-1.5 text-slate-400 hover:text-red-600 rounded-lg flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
+                  <button onClick={() => setItemToDelete(s)} aria-label="Excluir música" className="min-h-11 min-w-11 p-1.5 text-slate-500 hover:text-red-600 rounded-lg flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
                 </>
               )}
             </div>

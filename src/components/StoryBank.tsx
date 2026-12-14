@@ -7,6 +7,7 @@ import { ImageUploader } from './ImageUploader';
 import { ConfirmModal } from './ConfirmModal';
 import { PrimaryButton } from './PrimaryButton';
 import { ShareModal } from './ShareModal';
+import { normalizeText } from '../lib/storyUtils';
 
 interface StoryBankProps {
   stories: Story[];
@@ -23,9 +24,13 @@ interface StoryBankProps {
   onShareWholeBank?: (recipientUids: string[]) => Promise<void>;
   /** Salva uma cópia editável de uma história recebida no próprio banco. */
   onCopyShared?: (story: Story) => void;
+  /** Oculta os itens de exemplo do banco (controlado no App). */
+  hideSamples?: boolean;
+  onToggleHideSamples?: () => void;
 }
 
-export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory, onDeleteStory, loading = false, currentUserId, onShareItem, onUnshareItem, onShareWholeBank, onCopyShared }) => {
+
+export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory, onDeleteStory, loading = false, currentUserId, onShareItem, onUnshareItem, onShareWholeBank, onCopyShared, hideSamples = false, onToggleHideSamples }) => {
   const [searchTerm, setSearchTerm] = useState(() => loadUiValue('pp:story-bank:search', ''));
   useEffect(() => { saveUiValue('pp:story-bank:search', searchTerm); }, [searchTerm]);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -43,10 +48,11 @@ export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory,
 
   const safeStories = Array.isArray(stories) ? stories : [];
 
-  const filtered = safeStories.filter(s => 
+  const term = normalizeText(searchTerm);
+  const filtered = safeStories.filter(s =>
     s && (
-      (s.title || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (s.author || '').toLowerCase().includes(searchTerm.toLowerCase())
+      normalizeText(s.title || '').includes(term) ||
+      normalizeText(s.author || '').includes(term)
     )
   );
 
@@ -122,27 +128,40 @@ export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory,
         </div>
       </div>
 
-      <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-        <input 
-          type="text"
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          placeholder="Pesquisar título ou autor..."
-          className="w-full pl-9 pr-4 py-2.5 text-xs sm:text-sm rounded-xl border bg-white dark:bg-slate-900 outline-none"
-        />
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Pesquisar título ou autor..."
+            className="w-full pl-9 pr-4 py-2.5 text-xs sm:text-sm rounded-xl border bg-white dark:bg-slate-900 outline-none"
+          />
+        </div>
+        {onToggleHideSamples && (
+          <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={hideSamples}
+              onChange={onToggleHideSamples}
+              className="h-4 w-4 accent-blue-600"
+            />
+            Ocultar exemplos
+          </label>
+        )}
       </div>
 
       {loading ? (
-<div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm animate-pulse">
+<div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-500 text-sm animate-pulse">
           Carregando…
         </div>
       ) : filtered.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-400 text-sm">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-500 text-sm">
           Nenhuma história encontrada no banco.
         </div>
       ) : (
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 2xl:grid-cols-4 gap-4">
         {filtered.map(s => {
           // Recebida de outra professora: somente leitura, com o nome de quem compartilhou.
           const isSharedWithMe = !!currentUserId && s.userId !== currentUserId;
@@ -157,18 +176,18 @@ export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory,
                   <BookMarked className="w-10 h-10 opacity-40" />
                 </div>
               )}
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">{s.ageRange}</span>
+              <span className="text-xs font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">{s.ageRange}</span>
               {isSharedWithMe && (
-                <span className="ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
+                <span className="ml-1 text-xs font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300">
                   Compartilhado por {s.sharedByName || 'outra professora'}
                 </span>
               )}
               {!isSharedWithMe && sharedCount > 0 && (
-                <span className="ml-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
+                <span className="ml-1 text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
                   Compartilhado com {sharedCount === 1 ? '1 professora' : `${sharedCount} professoras`}
                 </span>
               )}
-              <h3 className="font-bold text-base text-slate-900 dark:text-white mt-1">{s.title}{s.isSample && <span className="ml-2 align-middle text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}</h3>
+              <h3 className="font-bold text-base text-slate-900 dark:text-white mt-1">{s.title}{s.isSample && <span className="ml-2 align-middle text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">Exemplo</span>}</h3>
               <p className="text-xs text-slate-500 font-medium">{s.author}</p>
               <p className="text-xs text-slate-600 dark:text-slate-400 mt-2 line-clamp-3">{s.description}</p>
             </div>
@@ -177,7 +196,7 @@ export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory,
               {isSharedWithMe ? (
                 <button
                   onClick={() => onCopyShared?.(s)}
-                  className="min-h-11 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] flex items-center gap-1.5"
+                  className="min-h-11 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5"
                   title="Salvar uma cópia desta história no meu banco (para editar)"
                 >
                   <Copy className="w-3.5 h-3.5" />
@@ -189,7 +208,7 @@ export const StoryBank: React.FC<StoryBankProps> = ({ stories = [], onSaveStory,
                     <button onClick={() => setSharingStory(s)} aria-label="Compartilhar história" title="Compartilhar com outra professora" className="min-h-11 min-w-11 p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg flex items-center justify-center"><Share2 className="w-4 h-4" /></button>
                   )}
                   <button onClick={() => openModal(s)} aria-label="Editar história" className="min-h-11 min-w-11 p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg flex items-center justify-center"><Edit2 className="w-4 h-4" /></button>
-                  <button onClick={() => setItemToDelete(s)} aria-label="Excluir história" className="min-h-11 min-w-11 p-1.5 text-slate-400 hover:text-red-600 rounded-lg flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
+                  <button onClick={() => setItemToDelete(s)} aria-label="Excluir história" className="min-h-11 min-w-11 p-1.5 text-slate-500 hover:text-red-600 rounded-lg flex items-center justify-center"><Trash2 className="w-4 h-4" /></button>
                 </>
               )}
             </div>

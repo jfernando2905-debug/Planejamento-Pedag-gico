@@ -50,7 +50,7 @@ export const BnccExplorer: React.FC = () => {
         {/* Filters */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
             <input 
               type="text"
               value={searchTerm}
@@ -101,7 +101,7 @@ export const BnccExplorer: React.FC = () => {
                 <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                   {item.fieldName}
                 </span>
-                <span className="text-[11px] text-slate-400">
+                <span className="text-xs text-slate-500">
                   • {item.ageGroup}
                 </span>
               </div>

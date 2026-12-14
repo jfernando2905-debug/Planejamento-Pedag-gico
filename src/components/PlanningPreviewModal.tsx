@@ -92,7 +92,7 @@ export const PlanningPreviewModal: React.FC<PlanningPreviewModalProps> = ({
               <h2 className="text-sm font-bold text-white leading-tight">
                 Pré-visualização da Impressão / Documento
               </h2>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs text-slate-500">
                 Verifique o cabeçalho, fotos e rotinas antes de exportar
               </p>
             </div>
@@ -114,7 +114,7 @@ export const PlanningPreviewModal: React.FC<PlanningPreviewModalProps> = ({
               onClick={onClose}
               aria-label="Fechar pré-visualização"
               title="Fechar pré-visualização"
-              className="min-h-11 min-w-11 p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white transition-colors flex items-center justify-center"
+              className="min-h-11 min-w-11 p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-500 hover:text-white transition-colors flex items-center justify-center"
             >
               <X className="w-5 h-5" />
             </button>
@@ -212,9 +212,9 @@ export const PlanningPreviewModal: React.FC<PlanningPreviewModalProps> = ({
                               )}
                               {r.bnccCodes && r.bnccCodes.length > 0 && (
                                 <div className="flex flex-wrap items-center gap-1 mt-1.5 pt-1.5 border-t border-slate-200">
-                                  <span className="text-[10px] font-bold text-sky-800">BNCC:</span>
+                                  <span className="text-xs font-bold text-sky-800">BNCC:</span>
                                   {r.bnccCodes.map(code => (
-                                    <span key={code} className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">
+                                    <span key={code} className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-xs font-bold">
                                       {code}
                                     </span>
                                   ))}
@@ -252,7 +252,7 @@ export const PlanningPreviewModal: React.FC<PlanningPreviewModalProps> = ({
                                   <span className="text-blue-700">{lesson.subject}</span>{lesson.theme ? `: ${lesson.theme}` : ''}
                                 </h5>
                                 {lesson.time && (
-                                  <span className="px-2 py-0.5 bg-slate-100 text-slate-700 font-semibold rounded text-[11px]">
+                                  <span className="px-2 py-0.5 bg-slate-100 text-slate-700 font-semibold rounded text-xs">
                                     ⏱️ {lesson.time}
                                   </span>
                                 )}
@@ -263,7 +263,7 @@ export const PlanningPreviewModal: React.FC<PlanningPreviewModalProps> = ({
                                   <span className="font-semibold text-slate-900 block mb-1">Códigos BNCC:</span>
                                   <div className="flex flex-wrap gap-1">
                                     {lesson.bnccCodes.map((code, cIdx) => (
-                                      <span key={cIdx} className="px-2 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-900 font-mono text-[11px] rounded font-bold">
+                                      <span key={cIdx} className="px-2 py-0.5 bg-indigo-50 border border-indigo-200 text-indigo-900 font-mono text-xs rounded font-bold">
                                         {code}
                                       </span>
                                     ))}
