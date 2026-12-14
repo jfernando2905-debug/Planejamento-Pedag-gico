@@ -14,6 +14,9 @@ import {
 
 interface RoutineBnccAssistantProps {
   routineItem: RoutineItem;
+  // 'rotina' (padrão) ou 'aula': o assistente também é usado dentro das
+  // aulas, e os textos "vinculada a esta rotina" precisam acompanhar.
+  contextLabel?: 'rotina' | 'aula';
   classNameStr?: string;
   generalTheme?: string;
   project?: string;
@@ -24,6 +27,7 @@ interface RoutineBnccAssistantProps {
 
 export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
   routineItem,
+  contextLabel = 'rotina',
   classNameStr = '',
   generalTheme = '',
   project = '',
@@ -294,7 +298,7 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
             <Check className="w-3.5 h-3.5 text-emerald-600" />
-            <span>BNCC vinculada a esta rotina ({currentCodes.length})</span>
+            <span>BNCC vinculada a esta {contextLabel} ({currentCodes.length})</span>
           </span>
           {currentCodes.length > 0 && (
             <button
@@ -309,7 +313,9 @@ export const RoutineBnccAssistant: React.FC<RoutineBnccAssistantProps> = ({
 
         {currentCodes.length === 0 ? (
           <div className="text-xs text-slate-500 italic">
-            Nenhum código da BNCC adicionado a esta atividade de rotina ainda.
+            {contextLabel === 'aula'
+              ? 'Nenhum código da BNCC adicionado a esta aula ainda.'
+              : 'Nenhum código da BNCC adicionado a esta atividade de rotina ainda.'}
           </div>
         ) : (
           <div className="space-y-1.5">

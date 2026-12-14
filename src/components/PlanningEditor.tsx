@@ -1045,8 +1045,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
     const newItem: RoutineItem = {
       id: `r-${crypto.randomUUID()}`,
       time: '13:00 – 13:20',
-      title: 'NOVA ROTINA',
-      description: '- Higienização\n- Chamada',
+      title: '',
+      description: '',
       order: currentDay.routine.length + 1
     };
     updateDayField({
@@ -1105,16 +1105,18 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
   };
 
   // Lesson Handlers
-  const handleAddLesson = () => {
+  // A aula nasce vazia (só o horário vem da rotina de origem) e é criada
+  // pelo menu "⋯" de uma rotina — "Adicionar aula neste horário".
+  const handleAddLesson = (routineTime: string) => {
     const newLesson: Lesson = {
       id: `l-${crypto.randomUUID()}`,
       subject: 'LINGUAGEM',
-      time: '15:30 – 16:20',
-      theme: 'Tema da Aula',
-      objectives: 'Desenvolver oralidade e coordenação',
-      bnccCodes: ['EI03EF01'],
-      development: 'Iniciarei a aula com uma roda de conversa...',
-      materials: ['Cartolina', 'Lápis de cor'],
+      time: routineTime,
+      theme: '',
+      objectives: '',
+      bnccCodes: [],
+      development: '',
+      materials: [],
       notes: ''
     };
     const lessonsList = currentDay.lessons || [];
@@ -1124,6 +1126,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
     });
     // Item 2: o bloco novo nasce expandido (é o bloco em edição).
     expandLesson(newLesson.id);
+    setToastMessage(`Aula criada no horário ${routineTime} — veja em "Aulas e Atividades do Dia".`);
+    setTimeout(() => setToastMessage(''), 4000);
   };
 
   const handleUpdateLesson = (id: string, field: keyof Lesson, value: any) => {
@@ -1763,7 +1767,7 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                   className="min-h-11 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 font-semibold text-xs flex items-center gap-1 transition-colors"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Adicionar Item</span>
+                  <span>Adicionar Rotina</span>
                 </button>
 
                 {/* Item 2 (Top 5): recolher/expandir todos os blocos de rotina */}
@@ -1859,6 +1863,11 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                           id={`routine-menu-${item.id}`}
                           label={`Mais ações do item ${item.title || 'de rotina'}`}
                           items={[
+                            {
+                              label: 'Adicionar aula neste horário',
+                              icon: <Plus className="w-4 h-4" />,
+                              onClick: () => handleAddLesson(item.time),
+                            },
                             {
                               label: 'Mover para cima',
                               icon: <ArrowUp className="w-4 h-4" />,
@@ -2097,15 +2106,6 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                   <span>Selecionar do Banco (IA)</span>
                 </button>
 
-                <button
-                  id="add-lesson-btn"
-                  onClick={handleAddLesson}
-                  className="min-h-11 px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center gap-1 shadow-sm transition-colors"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Adicionar Aula</span>
-                </button>
-
                 {/* Item 2 (Top 5): recolher/expandir todos os blocos de aula */}
                 {currentDay.lessons.length > 1 && (
                   currentDay.lessons.some((l) => !isLessonCollapsed(l.id)) ? (
@@ -2135,17 +2135,17 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
 
             {currentDay.lessons.length === 0 ? (
               <div className="py-8 text-center text-xs text-slate-500">
-                Nenhuma aula cadastrada para {DAY_LABELS[activeDayKey]}. Clique em "Adicionar Aula" acima, selecione do Banco de IA ou use a IA.
+                Nenhuma aula cadastrada para {DAY_LABELS[activeDayKey]}. Para criar uma aula, use o menu ⋯ de uma rotina ("Adicionar aula neste horário"), selecione do Banco de IA ou use a IA.
               </div>
             ) : (
-              <div className="space-y-6">
+              <div className="space-y-3">
                 {currentDay.lessons.map((lesson, index) => (
                   <div
                     key={lesson.id}
-                    className="p-4 rounded-2xl border border-blue-100 dark:border-blue-900/40 bg-blue-50/20 dark:bg-slate-800/60 space-y-4 shadow-sm relative"
+                    className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 space-y-3 relative group"
                   >
                     {/* Lesson Top Bar */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-700 pb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2 flex-1">
                         <span className="w-6 h-6 rounded-lg bg-blue-600 text-white font-extrabold text-xs flex items-center justify-center">
                           {index + 1}
@@ -2170,18 +2170,18 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                           onChange={(e) => handleUpdateLesson(lesson.id, 'time', e.target.value)}
                           onFocus={() => expandLesson(lesson.id)}
                           placeholder="15:30 – 16:20"
-                          className="w-32 px-2.5 py-1 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                          className="w-28 sm:w-32 px-2.5 py-1.5 text-xs font-bold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-blue-700 dark:text-blue-300 focus:ring-2 focus:ring-blue-500 outline-none shrink-0"
                         />
                       </div>
 
                       {/* Ações da aula: só menu "⋯" + excluir (o resto vai para o menu).
                           A ação de expandir/editar do card é o recolher/expandir da frente do item 2. */}
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1 text-slate-500 shrink-0">
                         {/* Item 2 (Top 5): recolher/expandir este bloco */}
                         <button
                           type="button"
                           onClick={() => setCollapsedLessonIds((prev) => ({ ...prev, [lesson.id]: !isLessonCollapsed(lesson.id) }))}
-                          className="min-h-11 min-w-11 flex items-center justify-center rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500"
                           title={isLessonCollapsed(lesson.id) ? 'Expandir aula' : 'Recolher aula'}
                           aria-label={isLessonCollapsed(lesson.id) ? 'Expandir aula' : 'Recolher aula'}
                           aria-expanded={!isLessonCollapsed(lesson.id)}
@@ -2238,11 +2238,11 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         <button
                           type="button"
                           onClick={() => handleDeleteLesson(lesson.id)}
-                          className="min-h-11 min-w-11 flex items-center justify-center rounded-lg hover:bg-red-100 text-slate-500 hover:text-red-600 dark:hover:bg-red-950/40 transition-colors"
+                          className="min-h-11 min-w-11 flex items-center justify-center rounded hover:bg-red-100 dark:hover:bg-red-950/40 text-slate-500 hover:text-red-600"
                           title="Excluir aula"
                           aria-label="Excluir aula"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -2293,49 +2293,21 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                     {/* Item 2 (Top 5): corpo da aula só aparece expandido */}
                     {!isLessonCollapsed(lesson.id) && (
                       <>
-                    {/* Theme & Objectives */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                            Tema da Aula
-                          </label>
-                        </div>
-                        <input
-                          id={`lesson-theme-${lesson.id}`}
-                          type="text"
-                          value={lesson.theme}
-                          onChange={(e) => handleUpdateLesson(lesson.id, 'theme', e.target.value)}
-                          placeholder="Ex: Minhas lembranças das férias / Numeral 6"
-                          className="w-full p-2.5 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium"
-                        />
+                    {/* Tema da Aula */}
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                          Tema da Aula
+                        </label>
                       </div>
-
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                            Objetivos BNCC
-                          </label>
-                        </div>
-                        <div className="min-h-[40px] p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 flex flex-wrap gap-1 items-center">
-                          {lesson.bnccCodes?.length > 0 ? (
-                            lesson.bnccCodes.map((code) => (
-                              <span key={code} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-100 dark:bg-sky-900/60 text-sky-800 dark:text-sky-200 font-bold text-xs">
-                                {code}
-                                <button
-                                  type="button"
-                                  onClick={() => handleUpdateLesson(lesson.id, 'bnccCodes', (lesson.bnccCodes || []).filter(c => c !== code))}
-                                  className="hover:text-red-600"
-                                >
-                                  ×
-                                </button>
-                              </span>
-                            ))
-                          ) : (
-                            <span className="text-xs text-slate-500">Nenhum código BNCC selecionado.</span>
-                          )}
-                        </div>
-                      </div>
+                      <input
+                        id={`lesson-theme-${lesson.id}`}
+                        type="text"
+                        value={lesson.theme}
+                        onChange={(e) => handleUpdateLesson(lesson.id, 'theme', e.target.value)}
+                        placeholder="Ex: Minhas lembranças das férias / Numeral 6"
+                        className="w-full p-2.5 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white font-medium"
+                      />
                     </div>
 
                     {/* Objectives Text */}
@@ -2354,6 +2326,26 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                       onChange={(val) => handleUpdateLesson(lesson.id, 'development', val)}
                       placeholder="Para começar irei perguntar aos alunos... Em seguida faremos uma roda..."
                       rows={5}
+                    />
+
+                    {/* Assistente Pedagógico BNCC para Aula — o mesmo da rotina:
+                        sugere objetivos a partir do tema e do desenvolvimento. */}
+                    <RoutineBnccAssistant
+                      routineItem={{
+                        id: lesson.id,
+                        time: lesson.time,
+                        title: lesson.theme || lesson.subject,
+                        description: [stripHtmlToText(lesson.objectives || ''), stripHtmlToText(lesson.development || '')].filter((t) => t !== '').join('\n'),
+                        order: index + 1,
+                        bnccCodes: lesson.bnccCodes || [],
+                      }}
+                      contextLabel="aula"
+                      classNameStr={currentPlanning.className || settings?.defaultClass || ''}
+                      generalTheme={currentPlanning.generalTheme || ''}
+                      project={currentPlanning.project || ''}
+                      alreadyUsedCodesInWeek={alreadyUsedCodesInWeek}
+                      onUpdateBnccCodes={(newCodes) => handleUpdateLesson(lesson.id, 'bnccCodes', newCodes)}
+                      onOpenManualSearch={() => openBnccForLesson(lesson.id)}
                     />
 
                     {/* Materials & Notes */}
@@ -2393,8 +2385,8 @@ export const PlanningEditor: React.FC<PlanningEditorProps> = ({
                         images={lesson.images || []}
                         onImagesChange={(imgs) => handleUpdateLesson(lesson.id, 'images', imgs)}
                         multiple={true}
-                        label="Fotos & Anexos Ilustrativos da Aula"
-                        hint="Adicione fotos de modelos de atividades, moldes, fotos dos alunos ou esquemas pedagógicos"
+                        label="Fotos / Imagens da Aula"
+                        hint="Anexe fotos de modelos de atividades, moldes ou esquemas pedagógicos"
                         maxFiles={6}
                       />
                     </div>
