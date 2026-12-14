@@ -382,8 +382,10 @@ service cloud.firestore {
     }
 
     // Banco de Apostilas (coleção COMPARTILHADA, sem userId de dona): a
-    // apostila sobe uma vez só (pelo admin) e TODAS as professoras
-    // aprovadas leem o mesmo material. Escrita e exclusão só do admin.
+    // apostila sobe uma vez só e TODAS as professoras
+    // aprovadas leem o mesmo material. Criação por qualquer professora
+    // aprovada (ou o admin) — o documento tem que trazer uploadedBy igual
+    // a quem está enviando; atualização e exclusão só do admin.
     // O texto extraído do PDF (searchText) é limitado para o documento
     // ficar longe do teto de 1 MB do Firestore.
     function validApostila(d) {
@@ -404,7 +406,9 @@ service cloud.firestore {
 
     match /apostilas/{apostilaId} {
       allow read: if isAdmin() || isApproved();
-      allow create: if isAdmin() && validApostila(request.resource.data);
+      allow create: if (isAdmin() || isApproved())
+        && request.resource.data.uploadedBy == request.auth.uid
+        && validApostila(request.resource.data);
       allow update: if isAdmin() && validApostila(request.resource.data);
       allow delete: if isAdmin();
     }

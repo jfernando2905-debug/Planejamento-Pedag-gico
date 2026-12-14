@@ -662,8 +662,9 @@ app.post(
 // O PDF vai DIRETO do navegador para o Cloudinary (raw/upload) e NÃO passa
 // pela função serverless (apostilas passam fácil dos 4,5 MB). A assinatura
 // cobre pasta + resource_type=raw + timestamp — SEM upload_preset, porque o
-// preset `planejamento_pedagogico` é de imagens e barraria o PDF. Só o admin
-// recebe assinatura (e-mail do José); sem as chaves do Cloudinary na Vercel,
+// preset `planejamento_pedagogico` é de imagens e barraria o PDF. Qualquer
+// professora aprovada (ou o admin) recebe assinatura — a trava de pendente
+// já está no requireApprovedAccess; sem as chaves do Cloudinary na Vercel,
 // responde 503 e o cliente tenta o preset sem assinatura.
 
 app.post(
@@ -672,10 +673,6 @@ app.post(
   requireApprovedAccess,
   rateLimit(SIGNATURE_RATE_LIMIT_PER_HOUR),
   (req, res) => {
-    const user = (req as AuthedRequest).user!;
-    if (user.email?.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
-      return res.status(403).json({ error: "Só o administrador envia apostilas." });
-    }
     const apiKey = process.env.CLOUDINARY_API_KEY;
     const apiSecret = process.env.CLOUDINARY_API_SECRET;
     const cloudName = process.env.CLOUDINARY_CLOUD_NAME || "nfesd7vi";

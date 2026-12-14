@@ -4,11 +4,12 @@
 // mesmo material). O upload vai DIRETO do navegador para o Cloudinary
 // (resource_type raw) — o arquivo NÃO passa pela função serverless, porque
 // PDFs de apostila passam fácil dos 4,5 MB de limite do corpo da requisição.
-// O upload é assinado pelo servidor (só o admin recebe assinatura); se as
+// O upload é assinado pelo servidor (qualquer professora aprovada recebe
+// assinatura); se as
 // chaves do Cloudinary ainda não estiverem configuradas na Vercel, o
 // servidor responde 503 e o cliente tenta o preset sem assinatura (o mesmo
 // fallback do upload de imagens) — se o preset não aceitar PDF, o erro
-// aparece para o admin em vez de falhar em silêncio.
+// aparece para quem está enviando em vez de falhar em silêncio.
 //
 // O texto do PDF é extraído NO NAVEGADOR (pdfjs-dist, carregado sob demanda)
 // antes do upload e gravado junto ao registro da apostila (limitado), para a
@@ -99,7 +100,7 @@ export async function extractPdfText(
   }
 }
 
-/** Assinatura do servidor para o upload da apostila (só o admin recebe). */
+/** Assinatura do servidor para o upload da apostila (qualquer professora aprovada recebe). */
 async function fetchApostilaSignature(): Promise<ApostilaSignature | null> {
   try {
     const token = await auth.currentUser?.getIdToken();

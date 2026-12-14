@@ -16,7 +16,7 @@ import {
 interface ApostilaBankProps {
   apostilas: Apostila[];
   loading?: boolean;
-  /** Só o admin sobe e exclui apostilas; professoras aprovadas só usam. */
+  /** Excluir apostila é só do admin; subir é de qualquer professora aprovada (e do admin). */
   isAdmin?: boolean;
   /** Vincula a apostila ao planejamento (cria um novo ou anexa ao atual). */
   onUseInPlanning?: (apostila: Apostila) => void;
@@ -118,7 +118,7 @@ export const ApostilaBank: React.FC<ApostilaBankProps> = ({
         fileUrl: uploaded.secureUrl,
         publicId: uploaded.publicId,
         uploadedBy: user.uid,
-        uploadedByName: user.displayName || 'Administrador',
+        uploadedByName: user.displayName || 'Professor(a)',
         createdAt: now,
         updatedAt: now,
         pageCount: extracted.pageCount,
@@ -158,15 +158,16 @@ export const ApostilaBank: React.FC<ApostilaBankProps> = ({
           </p>
         </div>
 
-        {isAdmin && (
-          <button
-            onClick={openUploadModal}
-            className="min-h-11 px-4 py-2.5 rounded-xl bg-teal-600 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Nova Apostila</span>
-          </button>
-        )}
+        {/* Qualquer professora aprovada (e o admin) pode subir apostila;
+            só o admin exclui. A tela do banco só é alcançada por usuário
+            aprovado — pendente vê "Aguardando aprovação". */}
+        <button
+          onClick={openUploadModal}
+          className="min-h-11 px-4 py-2.5 rounded-xl bg-teal-600 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Nova Apostila</span>
+        </button>
       </div>
 
       <div className="relative">
@@ -187,7 +188,7 @@ export const ApostilaBank: React.FC<ApostilaBankProps> = ({
       ) : filtered.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-12 text-center text-slate-500 text-sm">
           {safeApostilas.length === 0
-            ? 'Nenhuma apostila no banco ainda. O administrador pode subir a primeira apostila do método.'
+            ? 'Nenhuma apostila no banco ainda. Suba a primeira apostila do método.'
             : 'Nenhuma apostila encontrada para essa busca.'}
         </div>
       ) : (
@@ -208,7 +209,7 @@ export const ApostilaBank: React.FC<ApostilaBankProps> = ({
                   {a.pageCount ? `${a.pageCount} página(s)` : ''}{a.pageCount && a.fileSize ? ' • ' : ''}{a.fileSize ? formatFileSize(a.fileSize) : ''}
                 </p>
                 <p className="text-xs text-slate-500 mt-1">
-                  Enviada por {a.uploadedByName || 'Administrador'}{a.createdAt ? ` em ${formatDate(a.createdAt)}` : ''}
+                  Enviada por {a.uploadedByName || 'Professor(a)'}{a.createdAt ? ` em ${formatDate(a.createdAt)}` : ''}
                 </p>
               </div>
 
