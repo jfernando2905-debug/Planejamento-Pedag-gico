@@ -142,7 +142,11 @@ service cloud.firestore {
           && request.resource.data.status == resource.data.status
           && request.resource.data.role == resource.data.role
           && validAccessProfile(request.resource.data));
-      allow delete: if false;
+      // Exclusão: só o admin apaga perfis RECUSADOS (a solicitação não será
+      // mais atendida e pode sair da lista). Pendente e aprovado nunca são
+      // apagados por essa via. A conta de login (Firebase Auth) não é apagada
+      // junto — a pessoa pode pedir acesso novamente depois.
+      allow delete: if isAdmin() && resource.data.status == 'denied';
     }
 
     // Settings collection (keyed by userId or settingId with userId)

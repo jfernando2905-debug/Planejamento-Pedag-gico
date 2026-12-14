@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck, UserCheck, UserX, Users, Clock, CheckCircle2, XCircle, Search, ArrowUp, ArrowDown, ArrowUpDown } from 'lucide-react';
-import { auth, db, collection, doc, getDoc, getDocs, query, where, onSnapshot, updateDoc, writeBatch, serverTimestamp } from '../lib/firebase';
+import { ShieldCheck, UserCheck, UserX, Users, Clock, CheckCircle2, XCircle, Search, ArrowUp, ArrowDown, ArrowUpDown, Trash2 } from 'lucide-react';
+import { auth, db, collection, doc, getDoc, getDocs, query, where, onSnapshot, updateDoc, deleteDoc, writeBatch, serverTimestamp } from '../lib/firebase';
 import { ADMIN_EMAIL, type AccessProfile, type AccessStatus } from '../lib/access';
 import { ConfirmModal } from './ConfirmModal';
 import { normalizeText } from '../lib/storyUtils';
@@ -55,6 +55,11 @@ export const UserManagement: React.FC = () => {
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
   // Exclusão de planejamento aguardando confirmação no ConfirmModal.
   const [pendingDelete, setPendingDelete] = useState<{ uid: string; planningId: string; label: string } | null>(null);
+  // Exclusão de solicitação recusada aguardando confirmação no ConfirmModal.
+  const [pendingDeleteUser, setPendingDeleteUser] = useState<ManagedUser | null>(null);
+  const [deletingUserUid, setDeletingUserUid] = useState<string | null>(null);
+  // Aviso de sucesso (some sozinho depois de alguns segundos).
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
     setLoading(true);
@@ -103,6 +108,34 @@ export const UserManagement: React.FC = () => {
       setError(`Não foi possível ${status === 'approved' ? 'aprovar' : 'recusar'} ${target.email}. Tente novamente.`);
     } finally {
       setActingUid(null);
+    }
+  };
+
+  // O aviso de sucesso some sozinho depois de alguns segundos.
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(''), 6000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
+
+  // Exclui o perfil da solicitação recusada (o documento em users/{uid}).
+  // A conta de login (Firebase Auth) NÃO é apagada: a pessoa continua
+  // podendo pedir acesso novamente — o pedido volta como pendente.
+  // Os dados que ela já tinha (planejamentos, bancos) também não são
+  // apagados; se for aprovada de novo, continuam lá. A lista some sozinha
+  // via onSnapshot; pendente e aprovado nunca passam por aqui.
+  const deleteDeniedRequest = async (target: ManagedUser) => {
+    setDeletingUserUid(target.uid);
+    setError('');
+    setNotice('');
+    try {
+      await deleteDoc(doc(db, 'users', target.uid));
+      setNotice(`Solicitação de ${target.displayName} (${target.email}) excluída.`);
+    } catch (e) {
+      console.error('Erro ao excluir solicitação recusada:', e);
+      setError(`Não foi possível excluir a solicitação de ${target.email}. Tente novamente.`);
+    } finally {
+      setDeletingUserUid(null);
     }
   };
 
@@ -294,14 +327,26 @@ export const UserManagement: React.FC = () => {
           </button>
         )}
         {u.status === 'denied' && (
-          <button
-            type="button"
-            onClick={() => void setStatus(u, 'approved')}
-            disabled={busy}
-            className="min-h-11 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
-          >
-            <UserCheck className="w-4 h-4" /> Aprovar
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => void setStatus(u, 'approved')}
+              disabled={busy}
+              className="min-h-11 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <UserCheck className="w-4 h-4" /> Aprovar
+            </button>
+            {!adminAccount && (
+              <button
+                type="button"
+                onClick={() => setPendingDeleteUser(u)}
+                disabled={busy || deletingUserUid === u.uid}
+                className="min-h-11 px-3 py-2 rounded-xl border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Trash2 className="w-4 h-4" /> Excluir
+              </button>
+            )}
+          </>
         )}
       </div>
     );
@@ -513,13 +558,20 @@ export const UserManagement: React.FC = () => {
         <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
           Aprove ou recuse os pedidos de acesso ao app. O cadastro é fechado: ninguém entra sem a sua aprovação.
           Como administrador, você também vê os dados de cada professora em “Ver dados” — planejamentos, bancos
-          e configurações — e pode excluir um planejamento quando precisar.
+          e configurações — e pode excluir um planejamento quando precisar. Solicitações recusadas podem ser
+          excluídas da lista quando não forem mais necessárias.
         </p>
       </div>
 
       {error && (
         <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 dark:bg-red-950/40 dark:border-red-900/50 dark:text-red-200">
           {error}
+        </div>
+      )}
+
+      {notice && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 dark:bg-emerald-950/40 dark:border-emerald-900/50 dark:text-emerald-200">
+          {notice}
         </div>
       )}
 
@@ -597,6 +649,25 @@ export const UserManagement: React.FC = () => {
           const target = pendingDelete;
           setPendingDelete(null);
           void deleteTeacherPlanning(target.uid, target.planningId);
+        }}
+      />
+
+      <ConfirmModal
+        isOpen={!!pendingDeleteUser}
+        title="Excluir solicitação recusada"
+        message={pendingDeleteUser ? (
+          <>Excluir a solicitação recusada de <strong>{pendingDeleteUser.displayName} ({pendingDeleteUser.email})</strong>?
+          Ela some da lista de recusados. A conta de login continua existindo e a pessoa poderá pedir acesso
+          novamente, se quiser.</>
+        ) : ''}
+        confirmLabel="Sim, Excluir"
+        confirming={!!pendingDeleteUser && deletingUserUid === pendingDeleteUser.uid}
+        onCancel={() => setPendingDeleteUser(null)}
+        onConfirm={() => {
+          if (!pendingDeleteUser) return;
+          const target = pendingDeleteUser;
+          setPendingDeleteUser(null);
+          void deleteDeniedRequest(target);
         }}
       />
     </div>
