@@ -8,11 +8,13 @@
 // todas as professoras (o painel Gestão de Acessos mostra os dados de cada
 // uma; as regras do Firestore liberam leitura/escrita para o admin).
 //
-// Contas criadas ANTES desta publicação continuam entrando normalmente:
-// quem já tinha conta (creationTime anterior ao corte abaixo) nasce com
-// status "approved" no primeiro login após a publicação. Só contas novas
-// passam pela aprovação.
-//
+// Todo perfil novo nasce como "pending" e só o administrador aprova:
+// quem cria conta (e-mail/senha ou Google) não entra sozinho, e quem teve
+// a solicitação excluída ou o acesso removido também não volta sozinho —
+// ao entrar de novo, o perfil é recriado como "pending" e espera a
+// aprovação do José. Não há mais aprovação automática por antiguidade da
+// conta: o corte de 13/12/2026 foi removido em 14/12/2026 justamente para
+// fechar essa brecha (conta antiga sem perfil nascia aprovada).
 // O perfil de acesso vive em `users/{uid}`:
 //   { email, displayName, photoURL?, role: 'admin' | 'teacher',
 //     status: 'pending' | 'approved' | 'denied', createdAt, updatedAt }
@@ -25,11 +27,6 @@ import { auth, db, doc, getDoc, setDoc, sendEmailVerification } from './firebase
 import type { User } from './firebase';
 
 export const ADMIN_EMAIL = 'franca.jose.nando@gmail.com';
-
-// Corte da migração: contas do Firebase Auth criadas antes deste instante
-// já existiam quando o cadastro fechou e são aprovadas automaticamente.
-// Contas criadas depois passam pela aprovação do admin.
-export const ACCESS_CUTOFF_ISO = '2026-12-13T12:00:00-03:00';
 
 export type AccessStatus = 'pending' | 'approved' | 'denied';
 export type AccessRole = 'admin' | 'teacher';
@@ -55,9 +52,12 @@ export function isAdminProfile(profile: AccessProfile | null | undefined): boole
 /**
  * Garante que o usuário tenha um perfil em `users/{uid}` e o devolve.
  * - Perfil já existe: devolve como está (o admin pode ter mudado o status).
+ *   Quem teve o acesso removido continua `denied` — nada aqui aprova
+ *   um perfil existente sozinho.
  * - Admin (e-mail do José): nasce aprovado com papel admin.
- * - Conta criada antes do corte: nasce aprovada (usuário já existente).
- * - Conta nova: nasce pendente — precisa da aprovação do admin.
+ * - Qualquer outra conta sem perfil: nasce pendente — precisa da
+ *   aprovação do admin, inclusive quem já teve solicitação excluída ou
+ *   acesso removido e entra de novo (o perfil é recriado pendente).
  */
 export async function ensureAccessProfile(firebaseUser: User): Promise<AccessProfile> {
   const ref = doc(db, 'users', firebaseUser.uid);
@@ -77,16 +77,12 @@ export async function ensureAccessProfile(firebaseUser: User): Promise<AccessPro
 
   const now = new Date().toISOString();
   const isAdmin = isAdminEmail(firebaseUser.email);
-  const creationTime = firebaseUser.metadata?.creationTime
-    ? Date.parse(firebaseUser.metadata.creationTime)
-    : NaN;
-  const isExistingAccount = !Number.isNaN(creationTime) && creationTime < Date.parse(ACCESS_CUTOFF_ISO);
   const profile: AccessProfile = {
     email: firebaseUser.email || '',
     displayName: firebaseUser.displayName || 'Professor(a)',
     photoURL: firebaseUser.photoURL || undefined,
     role: isAdmin ? 'admin' : 'teacher',
-    status: isAdmin || isExistingAccount ? 'approved' : 'pending',
+    status: isAdmin ? 'approved' : 'pending',
     createdAt: now,
     updatedAt: now,
   };

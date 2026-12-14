@@ -954,9 +954,9 @@ export default function App() {
         setUser(uProfile);
         setEmailVerified(firebaseUser.emailVerified);
 
-        // Cadastro fechado: garante o perfil em users/{uid} (conta nova
-        // nasce pendente; conta antiga nasce aprovada; admin nasce admin).
-        // Sem aprovação (ou sem e-mail verificado) NADA do app é assinado:
+        // Cadastro fechado: garante o perfil em users/{uid} (conta sem
+        // perfil nasce pendente; admin nasce admin). Sem aprovação (ou sem
+        // e-mail verificado) NADA do app é assinado:
         // nem planejamentos, nem bancos, nem IA — só a tela de aguardando.
         // Falha ao verificar o perfil trava o acesso (fail-closed): a
         // pessoa vê a tela de aguardando e pode tentar de novo.
